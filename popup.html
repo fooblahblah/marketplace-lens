@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span class="lens"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"></circle><line x1="15.5" y1="15.5" x2="21" y2="21"></line></svg></span>
+      <div>
+        <h1>Marketplace Lens</h1>
+        <p class="sub">filter enforcement</p>
+      </div>
+    </div>
+    <label class="switch" title="Enable / disable all filtering">
+      <input type="checkbox" id="enabled" />
+      <span class="track"></span>
+    </label>
+  </header>
+
+  <main>
+    <!-- LOCATION & DISTANCE (combined, on top) -->
+    <section>
+      <h2>Location &amp; distance</h2>
+
+      <label class="check strong">
+        <input type="checkbox" id="radiusEnabled" />
+        <span>Enforce a strict mile radius</span>
+      </label>
+
+      <div id="radiusBody">
+        <label class="field">
+          <span>Center — ZIP or "City, ST"</span>
+          <div class="row">
+            <input type="text" id="centerInput" placeholder="12345" />
+            <button id="setCenter" class="solid">Set</button>
+          </div>
+        </label>
+        <p class="center-status" id="centerStatus">no center set</p>
+        <div class="row tight">
+          <label class="field half">
+            <span>Within (miles)</span>
+            <input type="number" id="radiusMiles" min="1" placeholder="25" />
+          </label>
+        </div>
+        <label class="check">
+          <input type="checkbox" id="steerFb" />
+          <span>Steer FB's search here <em>(best-effort)</em></span>
+        </label>
+      </div>
+
+      <div class="divider"><span>or filter by place name</span></div>
+
+      <label class="field">
+        <span>Show only these <em>(one per line)</em></span>
+        <textarea id="locationAllow" rows="2" placeholder="Albany, NY&#10;Schenectady, NY"></textarea>
+      </label>
+      <label class="field">
+        <span>Always hide these</span>
+        <textarea id="locationBlock" rows="1" placeholder="Brooklyn, NY"></textarea>
+      </label>
+      <label class="check">
+        <input type="checkbox" id="hideUnknownLocation" />
+        <span>Hide listings with no readable location</span>
+      </label>
+    </section>
+
+    <!-- RECENCY -->
+    <section>
+      <h2>Recency <span class="tag alt">re-queries fb</span></h2>
+      <label class="field">
+        <span>Listed within</span>
+        <select id="recency">
+          <option value="0">Any time</option>
+          <option value="1">Last 24 hours</option>
+          <option value="7">Last 7 days</option>
+          <option value="30">Last 30 days</option>
+        </select>
+      </label>
+      <label class="check">
+        <input type="checkbox" id="sortNewest" />
+        <span>Sort newest first</span>
+      </label>
+      <label class="check">
+        <input type="checkbox" id="localPickupOnly" />
+        <span>Local pickup only (exclude shipping)</span>
+      </label>
+      <p class="page-status" id="recencyStatus">checking page…</p>
+    </section>
+
+    <!-- PRICE -->
+    <section>
+      <h2>Price</h2>
+      <div class="row">
+        <label class="field half">
+          <span>Min</span>
+          <input type="number" id="priceMin" min="0" placeholder="0" />
+        </label>
+        <label class="field half">
+          <span>Max</span>
+          <input type="number" id="priceMax" min="0" placeholder="—" />
+        </label>
+      </div>
+    </section>
+
+    <!-- KEYWORDS -->
+    <section>
+      <h2>Keywords</h2>
+      <label class="field">
+        <span>Must include one of</span>
+        <textarea id="keywordsInclude" rows="1" placeholder="oak, solid wood"></textarea>
+      </label>
+      <label class="field">
+        <span>Exclude any of</span>
+        <textarea id="keywordsExclude" rows="2" placeholder="broken, parts only, ships"></textarea>
+      </label>
+    </section>
+
+    <!-- DISPLAY -->
+    <section>
+      <h2>Display</h2>
+      <label class="check">
+        <input type="checkbox" id="tidyGrid" />
+        <span>Tidy layout (collapse gaps from hidden items)</span>
+      </label>
+      <label class="check">
+        <input type="checkbox" id="showBadge" />
+        <span>Show "n hidden" badge on the page</span>
+      </label>
+    </section>
+  </main>
+
+  <footer>
+    <button id="clear" class="ghost">Clear all</button>
+    <span id="status" class="status"></span>
+  </footer>
+
+  <script src="popup.js"></script>
+</body>
+</html>

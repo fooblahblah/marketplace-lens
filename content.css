@@ -1,0 +1,86 @@
+.mplens-hidden {
+  display: none !important;
+}
+
+/* Tidy layout: when we've removed cards from a container, normalize it to a
+ * simple left-to-right wrap so absolutely-positioned masonry feeds (the
+ * Marketplace home grid) don't leave holes. Only applied to containers that
+ * actually have hidden children. */
+.mplens-grid {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: flex-start !important;
+  align-content: flex-start !important;
+  position: relative !important;
+  height: auto !important;
+}
+.mplens-grid > *:not(.mplens-hidden) {
+  position: relative !important;
+  top: auto !important;
+  left: auto !important;
+  right: auto !important;
+  bottom: auto !important;
+  transform: none !important;
+  float: none !important;
+}
+
+/* launcher pill — entry point + live status, top-right under FB's nav */
+#mplens-launcher {
+  position: fixed;
+  top: 70px;
+  right: 22px;
+  z-index: 2147483646;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font: 600 12px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  letter-spacing: 0.02em;
+  padding: 9px 14px;
+  border-radius: 999px;
+  color: #e8d9ad;
+  background: #1d1f23;
+  border: 1px solid #5a4d2c;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.32), 0 0 0 3px rgba(240, 196, 83, 0.06);
+  cursor: pointer;
+  user-select: none;
+  transition: color 0.15s ease, border-color 0.15s ease, transform 0.1s ease, box-shadow 0.15s ease;
+}
+#mplens-launcher:hover {
+  transform: translateY(-1px);
+  border-color: #f0c453;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4), 0 0 0 3px rgba(240, 196, 83, 0.12);
+}
+#mplens-launcher .mplens-mark { color: #f0c453; display: block; }
+#mplens-launcher .mplens-count:empty { display: none; }
+#mplens-launcher.mplens-active { color: #f4e3b0; border-color: #8a7330; }
+#mplens-launcher.mplens-working { color: #9fd0ff; border-color: #3a6ea5; box-shadow: 0 4px 16px rgba(0,0,0,.32), 0 0 0 3px rgba(58,110,165,.14); }
+#mplens-launcher.mplens-working .mplens-mark { animation: mplens-spin 1s linear infinite; }
+
+@keyframes mplens-spin { to { transform: rotate(360deg); } }
+
+/* settings panel — popup UI embedded in an iframe, drops down from the pill */
+#mplens-panel {
+  position: fixed;
+  top: 116px;
+  right: 22px;
+  z-index: 2147483647;
+  width: 360px;
+  height: min(660px, calc(100vh - 140px));
+  border-radius: 14px;
+  overflow: hidden;
+  background: #16181c;
+  border: 1px solid #34373d;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+  opacity: 0;
+  transform: translateY(-8px) scale(0.98);
+  transform-origin: top right;
+  pointer-events: none;
+  transition: opacity 0.14s ease, transform 0.14s ease;
+}
+#mplens-panel.open { opacity: 1; transform: none; pointer-events: auto; }
+#mplens-panel iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+}

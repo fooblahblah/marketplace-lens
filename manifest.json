@@ -1,0 +1,41 @@
+{
+  "manifest_version": 3,
+  "name": "Marketplace Lens — Filter for FB Marketplace",
+  "version": "1.0.0",
+  "description": "Enforce location, price, and keyword filters on Facebook Marketplace desktop web. Hides listings that don't match your rules.",
+  "permissions": ["storage"],
+  "host_permissions": [
+    "*://*.facebook.com/*",
+    "https://geocoding-api.open-meteo.com/*",
+    "https://api.zippopotam.us/*"
+  ],
+  "background": { "service_worker": "background.js" },
+  "web_accessible_resources": [
+    {
+      "resources": ["popup.html"],
+      "matches": ["*://*.facebook.com/*"]
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Marketplace Lens",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "content_scripts": [
+    {
+      "matches": ["*://*.facebook.com/marketplace/*"],
+      "js": ["content.js"],
+      "css": ["content.css"],
+      "run_at": "document_idle"
+    }
+  ]
+}
