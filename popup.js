@@ -9,6 +9,7 @@ const DEFAULTS = {
   priceMin: null,
   priceMax: null,
   hideUnknownLocation: true,
+  hideShipped: true,
   showBadge: true,
   radiusEnabled: false,
   radiusMiles: 25,
@@ -29,7 +30,7 @@ const LIST_FIELDS = [
   "keywordsInclude"
 ];
 const BOOL_FIELDS = [
-  "enabled", "hideUnknownLocation", "showBadge",
+  "enabled", "hideUnknownLocation", "hideShipped", "showBadge",
   "radiusEnabled", "sortNewest", "localPickupOnly", "steerFb", "tidyGrid",
   "showDismiss", "hideSponsored"
 ];

@@ -27,7 +27,8 @@
     keywordsInclude: [],
     priceMin: null,
     priceMax: null,
-    hideUnknownLocation: true,
+    hideUnknownLocation: true, // group posts and other cards with no city
+    hideShipped: true,     // "Ships to you" listings
     showBadge: true,
     radiusEnabled: false,
     radiusMiles: 25,
@@ -45,7 +46,7 @@
   // the radius center) invalidates the remembered rule rejections
   const RULE_KEYS = [
     "locationAllow", "locationBlock", "keywordsExclude", "keywordsInclude",
-    "priceMin", "priceMax", "hideUnknownLocation", "radiusEnabled", "radiusMiles",
+    "priceMin", "priceMax", "hideUnknownLocation", "hideShipped", "radiusEnabled", "radiusMiles",
     "hideSponsored"
   ];
   const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -331,7 +332,9 @@
     });
 
     const sponsored = raw.some((l) => AD_LINE.test(l));
-    const data = { price, priceText: priceIdx >= 0 ? raw[priceIdx] : "", location: loc, title, sponsored,
+    // shipped listings show "Ships to you" where a city would be
+    const shipped = raw.some((l) => /^ships to you$/i.test(l));
+    const data = { price, priceText: priceIdx >= 0 ? raw[priceIdx] : "", location: loc, title, sponsored, shipped,
                    text: raw.join(" · ").toLowerCase() };
     anchor.__mplens = data;
     anchor.__mplensText = tc;
@@ -387,14 +390,18 @@
     const hide = (cacheable, reason) => ({ hide: true, cacheable: cacheable && complete, reason });
 
     if (settings.hideSponsored && d.sponsored) return { hide: true, cacheable: true, reason: "sponsored" };
+    if (settings.hideShipped && d.shipped) return hide(false, "shipped");
+    // no city and not shipped: a group post ("posted in" a group's name) or
+    // a location we can't read
+    const unknown = !d.location && !d.shipped;
 
     if (settings.locationBlock.length && loc &&
         settings.locationBlock.some((b) => loc.includes(b))) return hide(true, "location-block");
 
     if (settings.locationAllow.length) {
-      if (!loc) { if (settings.hideUnknownLocation) return hide(false, "no-location"); }
+      if (!loc) { if (unknown && settings.hideUnknownLocation) return hide(false, "no-location"); }
       else if (!settings.locationAllow.some((a) => loc.includes(a))) return hide(true, "location-allow");
-    } else if (!d.location && settings.hideUnknownLocation && !settings.radiusEnabled) {
+    } else if (unknown && settings.hideUnknownLocation && !settings.radiusEnabled) {
       return hide(false, "no-location");
     }
 
@@ -411,7 +418,7 @@
     // radius last, so cards the cheaper rules already reject cost no lookups
     if (settings.radiusEnabled && center) {
       if (!d.location) {
-        if (settings.hideUnknownLocation) return hide(false, "no-location");
+        if (unknown && settings.hideUnknownLocation) return hide(false, "no-location");
       } else {
         const g = geoLookup(loc, d.location);
         if (g === "pending") return PENDING;     // stays gated until it resolves
@@ -598,7 +605,8 @@
    * slot and lays a plain tile over it instead, so the grid stays intact. */
   const revealed = new Set();                   // listing IDs shown via "show"
   const REASONS = {
-    "dismissed": "dismissed", "remembered": "filtered", "no-location": "no location",
+    "dismissed": "dismissed", "remembered": "filtered", "no-location": "no city / group post",
+    "shipped": "ships to you",
     "location-block": "location", "location-allow": "location", "keyword-exclude": "keyword",
     "keyword-include": "keyword", "price": "price", "radius": "distance",
     "geocode-miss": "unknown place", "sponsored": "ad", "ad": "ad",

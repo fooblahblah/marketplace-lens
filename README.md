@@ -39,7 +39,8 @@ So: FB does the coarse server-side narrowing it's good at; we do the strict enfo
 ## Filters
 
 - **Location → Show only these / Always hide these** — text whitelist / blacklist, one per line (case-insensitive substring).
-- **Hide listings with no readable location** — drops cards whose city/state can't be parsed (recommended ON).
+- **Hide listings that ship** — drops cards that say "Ships to you" instead of a city (on by default).
+- **Hide group posts and listings with no city** — drops cards whose city/state can't be read. Posts from Facebook groups show the group's name where the city would be, so they fall under this one; turn it off to see them.
 - **Radius (strict mile cutoff)** — set a center (US ZIP or `City, ST`) and a miles value; each city is geocoded once, cached, and anything past the cutoff is hidden. The hard radius FB won't enforce on desktop.
 - **Recency → Listed within** — Any time / 24 hours / 7 days / 30 days. Re-queries Facebook server-side by setting `daysSinceListed` and reloading. Works on any results surface — the **Browse all** feed, a **category**, or a **search** — but not on item pages. The popup's status line tells you live whether it's *active on this page*, *will apply here*, or *needs a results page*. (FB still has no "older than N", and cards carry no date, so that remains impossible.)
 - **Sort newest first** / **Local pickup only** — server-side, via FB's own params (also search/category pages).
