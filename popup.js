@@ -77,12 +77,14 @@ function load() {
     SELECT_FIELDS.forEach((k) => ($(k).value = String(s[k] ?? 0)));
     CHOICE_FIELDS.forEach((k) => ($(k).value = s[k] ?? DEFAULTS[k]));
     TEXT_FIELDS.forEach((k) => ($(k).value = s[k] || ""));
-    // descriptions saved before categories existed were the "posing" preset
+    // descriptions saved before categories existed: the built-in ones become
+    // the "posing" preset; lines you wrote yourself stay in your own list
     let cats = s.imageCategories || DEFAULTS.imageCategories;
-    if ((s.imagePrompts || []).length && s.imagePrompts.every((p) => OLD_DEFAULT_PROMPTS.includes(p))) {
-      s.imagePrompts = [];
+    const saved = s.imagePrompts || [];
+    if (saved.some((p) => OLD_DEFAULT_PROMPTS.includes(p))) {
+      s.imagePrompts = saved.filter((p) => !OLD_DEFAULT_PROMPTS.includes(p));
       if (!cats.includes("posing")) cats = [...cats, "posing"];
-      chrome.storage.sync.set({ imagePrompts: [], imageCategories: cats });
+      chrome.storage.sync.set({ imagePrompts: s.imagePrompts, imageCategories: cats });
     }
     document.querySelectorAll("[data-image-cat]").forEach((el) => (el.checked = cats.includes(el.dataset.imageCat)));
     LINE_FIELDS.forEach((k) => ($(k).value = (s[k] || []).join("\n")));
