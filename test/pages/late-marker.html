@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<!-- Facebook-like feed: rows in wrappers with fixed (measured) heights; 4 of 5
+     listings per batch are "Ships to you" (hidden by default); a zero-height
+     load marker, watched with a 1000px look-ahead, is added 300 ms AFTER the
+     rows (as on the real site), and the next batch loads when it's in range. -->
+<html><head><meta charset="utf-8"><style>
+body { margin: 0; font: 14px sans-serif } #feed { width: 1282px }
+.row { display: flex; flex-wrap: wrap; margin: -4px }
+.c { flex: 1 1 0px; min-width: 242px; max-width: 381px; padding: 0 4px; display: flex; flex-direction: column }
+.c .img { height: 300px; background: #ccc } .c a > div { display: block }
+</style></head><body><div id="feed"></div>
+<script>
+let n = 9700, batches = 0;
+function batch() {
+  batches++;
+  const r = document.createElement("div"); r.className = "row";
+  for (let i = 0; i < 5; i++) {
+    const c = document.createElement("div"); c.className = "c";
+    const loc = i === 0 ? "Denver, CO" : "Ships to you";
+    c.innerHTML = '<a href="/marketplace/item/' + (++n) + '/"><div class="img"></div><div>$' + n + '</div><div>Item ' + n + '</div><div>' + loc + '</div></a>';
+    r.append(c);
+  }
+  for (let i = 0; i < 5; i++) { const sp = document.createElement("div"); sp.className = "c"; r.append(sp); }
+  const wrap = document.createElement("div"); wrap.append(r);
+  document.getElementById("feed").append(wrap);
+  wrap.style.height = wrap.getBoundingClientRect().height + "px";
+  document.querySelectorAll(".marker").forEach((m) => m.remove());
+  setTimeout(() => {                                   // the marker comes later
+    const m = document.createElement("div"); m.className = "marker";
+    document.getElementById("feed").append(m);
+    const io = new IntersectionObserver((es) => {
+      if (es[0].isIntersecting && batches < 40) { io.disconnect(); setTimeout(batch, 150); }
+    }, { rootMargin: "1000px 1000px 1000px 1000px" });
+    io.observe(m);
+  }, 300);
+  window.__batches = batches;
+}
+batch();
+</script></body></html>

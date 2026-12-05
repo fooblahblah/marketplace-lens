@@ -905,6 +905,8 @@
   // rows that change size (images loading, window resizing, Facebook
   // re-laying out) move the slots
   const rowWatch = new ResizeObserver(() => { markDirty("row resized"); compactIfDirty(); });
+  // page-hooks.js tagged a new load marker: draw it below the last card
+  document.addEventListener("mplens-marker", () => { markDirty("new load marker"); compactIfDirty(); });
   window.addEventListener("resize", () => { requestRepack("window resized"); compactIfDirty(); });
 
   function ensureCover(cell, reason) {

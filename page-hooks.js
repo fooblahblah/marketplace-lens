@@ -84,6 +84,10 @@
         const rec = this.__mplens;
         if (rec && /1000px/.test(rec.rootMargin) && isLoadMarker(target)) {
           target.setAttribute("data-mplens-sentinel", "");
+          // Facebook adds a new marker a moment after the rows it belongs to,
+          // after content.js's last layout pass: ask for another so the new
+          // marker gets drawn below the last visible card
+          document.dispatchEvent(new CustomEvent("mplens-marker"));
         }
         if (rec) {
           rec.targets++;
