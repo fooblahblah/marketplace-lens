@@ -374,7 +374,6 @@ async def score(req: ScoreRequest, _: None = Depends(check_token)):
     store: Store = state["store"]
     e: Embedder = state["embedder"]
     stats: dict = {}
-    state["last_rule"] = (list(req.prompts), req.threshold if req.threshold is not None else 0.5)
     vecs = await ensure_embeddings(req.items, stats)
     text = e.embed_texts(req.prompts) if req.prompts else None
     neutral = neutrals_for(e, text, req.neutral)
@@ -417,13 +416,25 @@ def neutrals_for(e: "Embedder", text: np.ndarray | None, custom: list[str] | Non
     return neutral
 
 
+class LearnRequest(BaseModel):
+    prompts: list[str] = Field(default=[], max_length=80)   # the descriptions you chose
+    threshold: float = 0.5
+
+
+@app.post("/learned")
+async def learned(req: LearnRequest, _: None = Depends(check_token)):
+    """Categories learned from your dismissals (see SUBJECTS). Photos your
+    chosen descriptions already hide don't count as kept; learned categories
+    are never part of `prompts`, so they can't feed themselves."""
+    return await asyncio.to_thread(compute_learned, req.prompts, req.threshold)
+
+
 @app.get("/learned")
-async def learned(_: None = Depends(check_token)):
-    """Categories learned from your dismissals (see SUBJECTS)."""
-    return await asyncio.to_thread(compute_learned)
+async def learned_plain(_: None = Depends(check_token)):
+    return await asyncio.to_thread(compute_learned, [], 0.5)
 
 
-def compute_learned() -> dict:
+def compute_learned(prompts: list[str], threshold: float) -> dict:
     store: Store = state["store"]
     e: Embedder = state["embedder"]
     with store.lock:
@@ -435,7 +446,6 @@ def compute_learned() -> dict:
     dismissed = np.array([i in set(store.example_ids) for i in ids])
 
     # photos already hidden by your descriptions don't count as "kept"
-    prompts, threshold = state.get("last_rule", ([], 0.5))
     hidden = np.zeros(len(ids), dtype=bool)
     if prompts:
         text = e.embed_texts(prompts)

@@ -74,34 +74,12 @@
   let rejected = new Map();          // listingId -> time rejected
   let rejectedDirty = false;
 
-  // Image filter categories: descriptions measured on real listings. A card's
-  // score is the share of its photo's match that goes to the descriptions you
-  // turned on (vs everyday Marketplace subjects, see server/app.py).
-  const IMAGE_CATEGORIES = {
-    posing: { label: "women posing", prompts: [
-      "a photo of a woman posing in lingerie or underwear",
-      "a photo of a woman in a bikini or swimsuit",
-      "a sexy or suggestive photo of a woman",
-      "a photo of a young woman posing for the camera",
-      "a photo of a woman posing with a car, truck or van"] },
-    animals: { label: "animals", prompts: [
-      "a photo of a dog, cat or other pet",
-      "a photo of farm animals or livestock"] },
-    property: { label: "houses & property", prompts: [
-      "a photo of a house, cabin or real estate",
-      "a photo of a building or property for rent"] }
-  };
-  // descriptions sent to the service, and which category each belongs to
+  // Image filter categories (image-categories.js, loaded before this script)
+  const IMAGE_CATEGORIES = globalThis.MPLENS_IMAGE_CATEGORIES;
+  // descriptions sent to the service, and which category each belongs to:
+  // the ones you chose, then the learned ones
   function imagePromptList() {
-    const list = [], owner = [];
-    for (const key of settings.imageCategories || []) {
-      for (const p of (IMAGE_CATEGORIES[key] || {}).prompts || []) {
-        if (!list.includes(p)) { list.push(p); owner.push(key); }
-      }
-    }
-    for (const p of settings.imagePrompts || []) {
-      if (!list.includes(p)) { list.push(p); owner.push("custom"); }
-    }
+    const { list, owner } = globalThis.mplensChosenPrompts(settings);
     if (settings.imageLearn) {
       for (const c of learnedCats) {
         if ((settings.imageLearnedOff || []).includes(c.key)) continue;

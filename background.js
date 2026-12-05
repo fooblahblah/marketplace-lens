@@ -5,6 +5,7 @@
  * Results cached in chrome.storage.local so repeat lookups cost nothing.
  */
 "use strict";
+importScripts("image-categories.js");
 
 const US_STATES = {
   AL:"Alabama",AK:"Alaska",AZ:"Arizona",AR:"Arkansas",CA:"California",CO:"Colorado",
@@ -156,7 +157,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return relay(imageRequest("/examples/remove", body, 8000), sendResponse);
   }
   if (msg.type === "imageLearned") {
-    return relay(imageRequest("/learned", null, 8000), sendResponse);
+    // learned categories are judged against the descriptions you chose (never
+    // the learned ones), so they don't feed themselves
+    return relay(chrome.storage.sync.get({ imageCategories: ["posing"], imagePrompts: [], imageThreshold: 0.5 })
+      .then((s) => imageRequest("/learned", { prompts: globalThis.mplensChosenPrompts(s).list,
+                                              threshold: s.imageThreshold }, 8000)), sendResponse);
   }
   if (msg.type === "imageHealth") {
     return relay(imageRequest("/health", null, 5000), sendResponse);
