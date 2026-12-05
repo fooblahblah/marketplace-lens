@@ -45,6 +45,8 @@
     imageFilter: false,
     imageCategories: ["posing"],  // presets from IMAGE_CATEGORIES
     imagePrompts: [],      // your own extra descriptions
+    imageLearn: true,      // apply categories learned from your dismissals
+    imageLearnedOff: [],   // learned categories you switched off (keys)
     imageThreshold: 0.5,   // hide when blockShare >= this
     imageSimilarity: 0.9   // hide when this similar to a dismissed listing
   };
@@ -100,7 +102,45 @@
     for (const p of settings.imagePrompts || []) {
       if (!list.includes(p)) { list.push(p); owner.push("custom"); }
     }
+    if (settings.imageLearn) {
+      for (const c of learnedCats) {
+        if ((settings.imageLearnedOff || []).includes(c.key)) continue;
+        for (const p of c.prompts) {
+          if (!list.includes(p)) { list.push(p); owner.push("learned:" + c.key); }
+        }
+      }
+    }
     return { list, owner };
+  }
+
+  // Categories the image service learned from your dismissals (GET /learned):
+  // [{key, label, prompts, dismissed, kept}]. Refreshed on load and after each
+  // dismissal; a change rescores the page.
+  let learnedCats = [];
+  // Scoring waits for the first answer (or LEARNED_WAIT_MS), so a card isn't
+  // shown and then hidden once the learned categories arrive.
+  let learnedReady = false;
+  const LEARNED_WAIT_MS = 1500;
+  function learnedArrived() {
+    if (learnedReady) return;
+    learnedReady = true;
+    fullPass();                                // score the cards that waited
+  }
+  function fetchLearned() {
+    if (!settings.imageFilter) return;
+    if (!learnedReady) setTimeout(learnedArrived, LEARNED_WAIT_MS);
+    try {
+      chrome.runtime.sendMessage({ type: "imageLearned" }, (r) => {
+        const ok = !chrome.runtime.lastError && r && !r.error && Array.isArray(r.learned);
+        if (ok) {
+          const keys = (list) => list.map((c) => c.key + c.prompts.length).join("|");
+          const changed = keys(r.learned) !== keys(learnedCats);
+          learnedCats = r.learned;
+          if (changed && learnedReady) { imgVerdicts.clear(); fullPass(); }
+        }
+        learnedArrived();
+      });
+    } catch (e) { learnedArrived(); }
   }
 
   // image filter verdicts for this page: listingId ->
@@ -283,7 +323,9 @@
       for (const k of Object.keys(changes)) {
         settings[k] = changes[k].newValue ?? DEFAULTS[k];
       }
-      if (changes.imagePrompts || changes.imageCategories || changes.imageFilter) imgVerdicts.clear();
+      if (changes.imagePrompts || changes.imageCategories || changes.imageFilter ||
+          changes.imageLearn || changes.imageLearnedOff) imgVerdicts.clear();
+      if (changes.imageFilter) fetchLearned();
       if (changes.debug) syncDebug();
       settingsChanged();
       return;
@@ -537,6 +579,7 @@
 
   function imageCheck(anchor, id, d) {
     if (!settings.imageFilter || !id || Date.now() < imgDownUntil) return SHOW;
+    if (settings.imageLearn && !learnedReady) return PENDING;   // see fetchLearned
     const v = imgVerdicts.get(id);
     if (v && (v.state === "pending" || v.state === "waiting")) {
       if (v.state === "waiting" && thumbnailUrl(anchor)) imgVerdicts.delete(id);   // src arrived
@@ -608,7 +651,8 @@
     };
     const timer = setTimeout(() => finish(null), IMG_TIMEOUT_MS);
     try {
-      chrome.runtime.sendMessage({ type: "imageScore", items, prompts: imagePromptList().list }, (resp) => {
+      chrome.runtime.sendMessage({ type: "imageScore", items, prompts: imagePromptList().list,
+                                   threshold: settings.imageThreshold }, (resp) => {
         finish(chrome.runtime.lastError || !resp || resp.error ? null : resp.results);
       });
     } catch (e) {
@@ -637,6 +681,7 @@
       chrome.runtime.sendMessage({ type, ...payload }, () => {
         void chrome.runtime.lastError;
         if (type === "imageExampleAdd") rescoreImages();
+        fetchLearned();                       // a new category may have qualified
       });
     } catch (e) {}
   }
@@ -821,6 +866,11 @@
   function reasonLabel(reason) {
     const [base, cat] = (reason || "").split(":");
     if (base === "image-match" && cat) {
+      if (cat === "learned") {
+        const key = reason.slice("image-match:learned:".length);
+        const c = learnedCats.find((x) => x.key === key);
+        return "photo: " + (c ? c.label : "learned") + " (learned)";
+      }
       return "photo: " + (cat === "custom" ? "your description" : (IMAGE_CATEGORIES[cat] || {}).label || cat);
     }
     return REASONS[reason] || "filtered";
@@ -1713,6 +1763,7 @@
     }
     ready = true;
     syncDebug();
+    fetchLearned();
     if (DEBUG) perf.ready = now();
     syncRootClasses();
     reconcileUrl();

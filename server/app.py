@@ -66,6 +66,41 @@ NEUTRAL_PROMPTS = [
 # merely related ones (a trailer vs a cabin, a man vs a woman) 0.81-0.83.
 NEUTRAL_OVERLAP = 0.85
 
+
+# ---------- learning categories from dismissals ----------
+# Everyday Marketplace subjects, in groups you'd plausibly reject as a whole
+# (group None: grab-bags like hobbies, where only single subjects are
+# learned, never the whole group). Every cached photo is labelled with
+# its closest subject; a group or subject becomes a learned category when you
+# dismissed at least LEARN_MIN_DISMISSED of its photos and they're at least
+# LEARN_MIN_SHARE of its photos you saw (so one dismissed bike part never
+# turns "bike parts" into a category when you scroll past dozens).
+SUBJECTS = [
+    ("animals", ["a dog", "puppies", "a cat or kittens", "a horse", "chickens or farm birds", "pigs",
+                 "goats or sheep", "cattle", "a pet bird", "a fish tank", "a reptile"]),
+    ("houses & property", ["a house exterior", "a cabin", "an apartment or room interior", "a plot of land",
+                           "a shed or tiny house", "a garage or storage building", "an office or retail space"]),
+    ("food", ["food", "baked goods"]),
+    ("clothing", ["a woman wearing clothes", "a man wearing clothes", "clothing laid flat", "a dress", "shoes",
+                  "jewelry", "a handbag", "a costume"]),
+    ("people", ["a selfie of a person", "a couple", "a person getting a massage"]),
+    ("services", ["a car being cleaned", "a flyer or advertisement", "a screenshot of text", "event tickets"]),
+    ("vehicles", ["a car", "a pickup truck", "a van", "an suv", "a motorcycle", "a dirt bike", "an atv or utv",
+                  "a trailer", "a camper or rv", "a boat"]),
+    ("bicycles", ["an electric bike", "a mountain bike", "a road bike", "bicycle parts"]),
+    ("parts", ["motorcycle parts", "car parts", "tires and wheels", "a helmet", "riding gear"]),
+    (None, ["a couch", "a table", "a bed or mattress", "a chair", "kitchen appliances", "a washer or dryer",
+              "home decor", "holiday decorations", "plants", "a wood slab or lumber", "a hot tub or sauna"]),
+    (None, ["a television", "a phone", "a computer", "video games"]),
+    ("tools", ["power tools", "hand tools", "a generator"]),
+    (None, ["toys", "baby gear", "gym equipment", "hunting gear", "camping gear", "skis or snowboard",
+                 "a guitar or instrument", "a painting or art", "collectibles", "books", "a kayak or canoe"]),
+]
+LEARN_MIN_DISMISSED = 3
+# measured: ~6.5% of the photos you see get dismissed overall, so a subject
+# where a third are dismissed is ~5x your usual rate (animals: 7 of 18)
+LEARN_MIN_SHARE = 0.33
+
 log = logging.getLogger("mplens")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -125,6 +160,14 @@ class Embedder:
         """SigLIP's own per-prompt match probability (independent sigmoids)."""
         logits = self.scale * (text @ image) + self.bias
         return 1.0 / (1.0 + np.exp(-logits))
+
+    def block_shares(self, block: np.ndarray, neutral: np.ndarray, images: np.ndarray) -> np.ndarray:
+        """block_share for many photos at once (rows of `images`)."""
+        logits = self.scale * (images @ np.concatenate([block, neutral]).T)
+        logits -= logits.max(axis=1, keepdims=True)
+        p = np.exp(logits)
+        p /= p.sum(axis=1, keepdims=True)
+        return p[:, :len(block)].sum(axis=1)
 
     def block_share(self, block: np.ndarray, neutral: np.ndarray, image: np.ndarray) -> tuple[float, int]:
         """Softmax over block + neutral prompts: share of the match that goes
@@ -266,7 +309,8 @@ class Item(BaseModel):
 
 class ScoreRequest(BaseModel):
     items: list[Item] = Field(max_length=200)
-    prompts: list[str] = Field(default=[], max_length=50)     # what to block
+    prompts: list[str] = Field(default=[], max_length=80)     # what to block
+    threshold: float | None = None   # the extension's "match at least" (for /learned)
     neutral: list[str] | None = Field(default=None, max_length=100)  # None = NEUTRAL_PROMPTS
 
 
@@ -330,12 +374,10 @@ async def score(req: ScoreRequest, _: None = Depends(check_token)):
     store: Store = state["store"]
     e: Embedder = state["embedder"]
     stats: dict = {}
+    state["last_rule"] = (list(req.prompts), req.threshold if req.threshold is not None else 0.5)
     vecs = await ensure_embeddings(req.items, stats)
     text = e.embed_texts(req.prompts) if req.prompts else None
-    neutral = e.embed_texts(req.neutral if req.neutral is not None else NEUTRAL_PROMPTS)
-    if text is not None:
-        keep = (neutral @ text.T).max(axis=1) < NEUTRAL_OVERLAP
-        neutral = neutral[keep] if keep.any() else neutral
+    neutral = neutrals_for(e, text, req.neutral)
     examples = store.example_matrix
 
     results = []
@@ -363,6 +405,67 @@ async def score(req: ScoreRequest, _: None = Depends(check_token)):
              len(req.items), sum(1 for r in results if "error" in r), ms,
              stats.get("new", 0), stats.get("fetchMs", 0), stats.get("embedMs", 0))
     return {"results": results, "ms": round(ms), "examples": len(store.example_ids)}
+
+
+def neutrals_for(e: "Embedder", text: np.ndarray | None, custom: list[str] | None = None) -> np.ndarray:
+    """Everyday subjects to compare against, minus any that mean the same as
+    one of the block descriptions."""
+    neutral = e.embed_texts(custom if custom is not None else NEUTRAL_PROMPTS)
+    if text is not None:
+        keep = (neutral @ text.T).max(axis=1) < NEUTRAL_OVERLAP
+        neutral = neutral[keep] if keep.any() else neutral
+    return neutral
+
+
+@app.get("/learned")
+async def learned(_: None = Depends(check_token)):
+    """Categories learned from your dismissals (see SUBJECTS)."""
+    return await asyncio.to_thread(compute_learned)
+
+
+def compute_learned() -> dict:
+    store: Store = state["store"]
+    e: Embedder = state["embedder"]
+    with store.lock:
+        rows = store.db.execute("SELECT id, vec FROM embeddings WHERE model=?", (MODEL_ID,)).fetchall()
+    if not rows:
+        return {"learned": [], "photos": 0, "examples": 0}
+    ids = [r[0] for r in rows]
+    X = np.stack([np.frombuffer(r[1], dtype=np.float16).astype(np.float32) for r in rows])
+    dismissed = np.array([i in set(store.example_ids) for i in ids])
+
+    # photos already hidden by your descriptions don't count as "kept"
+    prompts, threshold = state.get("last_rule", ([], 0.5))
+    hidden = np.zeros(len(ids), dtype=bool)
+    if prompts:
+        text = e.embed_texts(prompts)
+        hidden = e.block_shares(text, neutrals_for(e, text), X) >= threshold
+    kept = ~dismissed & ~hidden
+
+    subjects = [(g, s) for g, ss in SUBJECTS for s in ss]
+    V = e.embed_texts(["a photo of " + s for _, s in subjects])
+    label = (X @ V.T).argmax(axis=1)
+
+    def evidence(mask):
+        d, k = int((mask & dismissed).sum()), int((mask & kept).sum())
+        return d, k, (d >= LEARN_MIN_DISMISSED and d / max(1, d + k) >= LEARN_MIN_SHARE)
+
+    out = []
+    for gi, (g, ss) in enumerate(SUBJECTS):
+        start = sum(len(x) for _, x in SUBJECTS[:gi])
+        idx = list(range(start, start + len(ss)))
+        d, k, ok = evidence(np.isin(label, idx)) if g else (0, 0, False)
+        if ok:
+            out.append({"key": "group:" + g, "label": g, "dismissed": d, "kept": k,
+                        "prompts": ["a photo of " + s for s in ss]})
+            continue
+        for i in idx:
+            d, k, ok = evidence(label == i)
+            if ok:
+                s = subjects[i][1]
+                out.append({"key": "subject:" + s, "label": s, "dismissed": d, "kept": k,
+                            "prompts": ["a photo of " + s]})
+    return {"learned": out, "photos": len(ids), "examples": int(dismissed.sum())}
 
 
 @app.post("/examples")

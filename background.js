@@ -146,7 +146,7 @@ function relay(promise, sendResponse) {
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === "imageScore") {
-    return relay(imageRequest("/score", { items: msg.items, prompts: msg.prompts }, 2800), sendResponse);
+    return relay(imageRequest("/score", { items: msg.items, prompts: msg.prompts, threshold: msg.threshold }, 2800), sendResponse);
   }
   if (msg.type === "imageExampleAdd") {
     return relay(imageRequest("/examples", { items: msg.items }, 8000), sendResponse);
@@ -154,6 +154,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === "imageExampleRemove") {
     const body = msg.all ? { all: true } : { ids: msg.ids };
     return relay(imageRequest("/examples/remove", body, 8000), sendResponse);
+  }
+  if (msg.type === "imageLearned") {
+    return relay(imageRequest("/learned", null, 8000), sendResponse);
   }
   if (msg.type === "imageHealth") {
     return relay(imageRequest("/health", null, 5000), sendResponse);

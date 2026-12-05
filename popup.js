@@ -25,6 +25,8 @@ const DEFAULTS = {
   imageFilter: false,
   imageCategories: ["posing"],
   imagePrompts: [],
+  imageLearn: true,
+  imageLearnedOff: [],
   imageThreshold: 0.5,
   imageSimilarity: 0.9,
   imageServer: ""
@@ -39,7 +41,7 @@ const LIST_FIELDS = [
 const BOOL_FIELDS = [
   "enabled", "hideUnknownLocation", "hideShipped", "showBadge", "debug",
   "radiusEnabled", "sortNewest", "localPickupOnly", "steerFb", "tidyGrid",
-  "showDismiss", "hideSponsored", "imageFilter"
+  "showDismiss", "hideSponsored", "imageFilter", "imageLearn"
 ];
 const NUM_FIELDS = ["priceMin", "priceMax", "radiusMiles", "imageThreshold", "imageSimilarity"];
 const SELECT_FIELDS = ["recency"];          // numeric values
@@ -181,6 +183,8 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   // ---- image filter ----
+  refreshLearned();
+  $("imageLearn").addEventListener("change", () => setTimeout(refreshLearned, 400));
   chrome.storage.local.get({ imageToken: "" }, ({ imageToken }) => ($("imageToken").value = imageToken));
   $("imageToken").addEventListener("input", () => {
     chrome.storage.local.set({ imageToken: $("imageToken").value.trim() });
@@ -254,6 +258,48 @@ function refreshMemory() {
 // The fields stay usable while the filter is off: the address and token have
 // to be filled in before it can be turned on.
 function syncImageBody() {}
+
+// Categories the image service learned from your dismissals, each with its
+// evidence and a switch (turned-off keys live in imageLearnedOff).
+function refreshLearned() {
+  const box = $("learnedList");
+  chrome.storage.sync.get({ imageFilter: false, imageLearn: true, imageLearnedOff: [] }, (s) => {
+    if (!s.imageFilter || !s.imageLearn) { box.replaceChildren(); return; }
+    chrome.runtime.sendMessage({ type: "imageLearned" }, (r) => {
+      box.replaceChildren();
+      if (chrome.runtime.lastError || !r || r.error) return;
+      if (!r.learned.length) {
+        const p = document.createElement("p");
+        p.className = "note";
+        p.textContent = `Nothing yet: a category is learned once you've dismissed at least 3 photos of it ` +
+          `and they're a third or more of those you've seen (${r.examples} dismissed so far).`;
+        box.append(p);
+        return;
+      }
+      for (const c of r.learned) {
+        const label = document.createElement("label");
+        label.className = "check learned";
+        const input = document.createElement("input");
+        input.type = "checkbox";
+        input.checked = !s.imageLearnedOff.includes(c.key);
+        input.addEventListener("change", () => {
+          chrome.storage.sync.get({ imageLearnedOff: [] }, ({ imageLearnedOff }) => {
+            const off = new Set(imageLearnedOff);
+            if (input.checked) off.delete(c.key); else off.add(c.key);
+            chrome.storage.sync.set({ imageLearnedOff: [...off] });
+          });
+        });
+        const text = document.createElement("span");
+        text.textContent = `${c.label} `;
+        const ev = document.createElement("em");
+        ev.textContent = `(${c.dismissed} dismissed, ${c.kept} kept)`;
+        text.append(ev);
+        label.append(input, text);
+        box.append(label);
+      }
+    });
+  });
+}
 
 function setImageStatus(text, kind) {
   const st = $("imageStatus");

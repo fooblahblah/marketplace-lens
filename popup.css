@@ -311,3 +311,6 @@ select option { background: var(--panel); }
 
 /* image filter */
 #imageServer, #imageToken { font-family: var(--mono); }
+.learned-list { margin: 2px 0 0 22px; }
+.learned-list .check { margin: 4px 0; }
+.learned-list .note { margin-top: 4px; }
