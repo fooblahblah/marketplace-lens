@@ -4,6 +4,9 @@
   "version": "1.0.0",
   "description": "Enforce location, price, and keyword filters on Facebook Marketplace desktop web. Hides listings that don't match your rules.",
   "permissions": ["storage"],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  },
   "optional_host_permissions": ["http://*/*", "https://*/*"],
   "host_permissions": [
     "*://*.facebook.com/*",
