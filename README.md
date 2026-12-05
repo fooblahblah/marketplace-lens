@@ -65,6 +65,12 @@ FB doesn't expose per-listing GPS in the feed, so the extension geocodes the **c
 - Distance is a haversine from your center to the **city centroid**. So the cutoff is enforced at city granularity — a town whose center is 18 mi out is hidden under a 15 mi radius even if its edge is closer. For most "keep it local" use this is exactly what you want; if you need a town that straddles your line, nudge the radius up a couple miles or whitelist it by text.
 - While a card's city is being geocoded, the card stays invisible (its space is kept, so the grid doesn't jump), then appears or collapses. Cached cities are instant. If a lookup fails (network trouble), the card is shown and the lookup retried a minute later.
 
+## Image filter (optional, runs on your own GPU)
+
+Some listings only stand out by their photo. **Image filter** sends each listing's thumbnail address and title to a small service you run on your own machine with a GPU (see [`server/`](server/README.md)), which scores the photo against descriptions you write ("a photo of a woman in a bikini or swimsuit") and against listings you've dismissed. Every × teaches it: photos like the ones you dismiss get hidden too.
+
+To use it: start the service, then in the popup turn on **Hide listings by their photo**, enter the service address (e.g. `http://192.168.1.50:8000`) and its token, and allow access when Chrome asks. Cards stay invisible until scored (typically well under a second); if the service is unreachable, cards are shown and it's retried 30 seconds later. Each hidden card's scores are in its `data-mplens-img` attribute, for tuning the two thresholds.
+
 ## No flash of unwanted listings
 
 The content script runs at `document_start` and immediately puts a gate class on the page. While it is up, `content.css` keeps every listing card transparent until the script has checked that card, so cards your filters reject are never painted. A `MutationObserver` checks only the cards Facebook inserts or changes, instead of rescanning the whole page.

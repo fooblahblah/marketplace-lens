@@ -40,7 +40,18 @@
     showDismiss: true,     // × button on each card
     hideSponsored: true,   // hide cards labelled "Sponsored"
     hideStyle: "compact",  // "compact": close the gaps; "cover": tile over it; "remove"
-    debug: false           // timing log, debug report, page probe (page-hooks.js)
+    debug: false,          // timing log, debug report, page probe (page-hooks.js)
+    // image filter: thumbnails are scored by the local GPU service (server/)
+    imageFilter: false,
+    imagePrompts: [
+      "a photo of a woman posing in lingerie or underwear",
+      "a photo of a woman in a bikini or swimsuit",
+      "a sexy or suggestive photo of a woman",
+      "a photo of a young woman posing for the camera",
+      "a photo of a woman posing with a car, truck or van"
+    ],
+    imageThreshold: 0.5,   // hide when blockShare >= this
+    imageSimilarity: 0.9   // hide when this similar to a dismissed listing
   };
 
   // settings that decide whether a card is hidden; changing any of them (or
@@ -65,6 +76,16 @@
   let ruleSig = "";                  // signature of the rules `rejected` was built under
   let rejected = new Map();          // listingId -> time rejected
   let rejectedDirty = false;
+
+  // image filter verdicts for this page: listingId ->
+  //   {state: "pending"|"done"|"error", res, url, title, stale}
+  const imgVerdicts = new Map();
+  let imgQueue = new Map();
+  let imgTimer = null;
+  let imgDownUntil = 0;                 // service unreachable: skip until then
+  const IMG_TIMEOUT_MS = 3000;
+  const IMG_RETRY_MS = 30 * 1000;
+  const IMG_SRC_WAIT_MS = 1500;
 
   const ITEM_SEL = 'a[href*="/marketplace/item/"]';
   const NOISE = [
@@ -236,6 +257,7 @@
       for (const k of Object.keys(changes)) {
         settings[k] = changes[k].newValue ?? DEFAULTS[k];
       }
+      if (changes.imagePrompts || changes.imageFilter) imgVerdicts.clear();
       if (changes.debug) syncDebug();
       settingsChanged();
       return;
@@ -471,9 +493,125 @@
     const d = parseCard(anchor, cell);
     if (!d) return UNRENDERED;
     const r = evaluate(d);
-
     if (r.hide && r.cacheable && id) rememberRejection(id);
-    return r;
+    if (r.hide || r.pending) return r;
+    return imageCheck(anchor, id, d);
+  }
+
+  /* ---------- image filter ----------
+   * Cards that pass every other rule are scored by the image service before
+   * they're revealed. Verdicts are not remembered across pages (the service
+   * caches embeddings, so rescoring is fast) and not added to the rule cache:
+   * they depend on the dismissed examples, which change as you use ×. */
+  function thumbnailUrl(anchor) {
+    const img = anchor.querySelector("img");
+    if (!img) return undefined;                    // no picture at all
+    return img.currentSrc || img.getAttribute("src") || null;   // null: not set yet
+  }
+
+  function imageCheck(anchor, id, d) {
+    if (!settings.imageFilter || !id || Date.now() < imgDownUntil) return SHOW;
+    const v = imgVerdicts.get(id);
+    if (v && (v.state === "pending" || v.state === "waiting")) {
+      if (v.state === "waiting" && thumbnailUrl(anchor)) imgVerdicts.delete(id);   // src arrived
+      else return PENDING;
+    }
+    if (v && v.state === "error") return SHOW;
+    if (v && v.state === "done") {
+      if (v.stale) { v.stale = false; queueImage(id, v.url, v.title); }
+      return imageVerdict(v.res);
+    }
+    const url = thumbnailUrl(anchor);
+    if (url === undefined) return SHOW;
+    if (url === null) {
+      // thumbnail not set yet: the src change re-checks the card; if it never
+      // comes, show the card anyway after a short wait
+      imgVerdicts.set(id, { state: "waiting" });
+      setTimeout(() => {
+        const w = imgVerdicts.get(id);
+        if (w && w.state === "waiting") { imgVerdicts.set(id, { state: "error" }); reprocessIds([id]); }
+      }, IMG_SRC_WAIT_MS);
+      return PENDING;
+    }
+    imgVerdicts.set(id, { state: "pending" });
+    queueImage(id, url, d.title);
+    return PENDING;
+  }
+
+  function imageVerdict(res) {
+    if (res.blockShare != null && res.blockShare >= settings.imageThreshold) {
+      return { hide: true, reason: "image-match" };
+    }
+    if (res.similarity != null && res.similarity >= settings.imageSimilarity) {
+      return { hide: true, reason: "image-similar" };
+    }
+    return SHOW;
+  }
+
+  function queueImage(id, url, title) {
+    imgQueue.set(id, { id, image_url: url, title: title || "" });
+    if (!imgTimer) imgTimer = setTimeout(flushImages, 15);   // batch a page update
+  }
+
+  function flushImages() {
+    imgTimer = null;
+    const items = [...imgQueue.values()];
+    imgQueue = new Map();
+    for (let i = 0; i < items.length; i += 100) sendImages(items.slice(i, i + 100));
+  }
+
+  function sendImages(items) {
+    let settled = false;
+    const finish = (results) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (!results) imgDownUntil = Date.now() + IMG_RETRY_MS;
+      const byId = new Map((results || []).map((r) => [r.id, r]));
+      for (const it of items) {
+        const r = byId.get(it.id);
+        const prev = imgVerdicts.get(it.id);
+        if (r && !r.error) {
+          imgVerdicts.set(it.id, { state: "done", res: r, url: it.image_url, title: it.title });
+        } else if (!prev || prev.state !== "done") {
+          imgVerdicts.set(it.id, { state: "error" });   // show it; never hold a card hostage
+        }
+      }
+      reprocessIds(items.map((it) => it.id));
+    };
+    const timer = setTimeout(() => finish(null), IMG_TIMEOUT_MS);
+    try {
+      chrome.runtime.sendMessage({ type: "imageScore", items, prompts: settings.imagePrompts }, (resp) => {
+        finish(chrome.runtime.lastError || !resp || resp.error ? null : resp.results);
+      });
+    } catch (e) {
+      finish(null);
+    }
+  }
+
+  function reprocessIds(ids) {
+    const anchors = [];
+    for (const id of ids) {
+      anchors.push(...document.querySelectorAll(`a[href*="/marketplace/item/${id}"]`));
+    }
+    if (anchors.length) processAnchors(anchors);
+  }
+
+  // A new dismissal changes "similar to a dismissed listing": rescore what's
+  // on the page, keeping current verdicts until the new ones arrive.
+  function rescoreImages() {
+    for (const v of imgVerdicts.values()) if (v.state === "done") v.stale = true;
+    fullPass();
+  }
+
+  function sendExample(type, payload) {
+    if (!settings.imageFilter) return;
+    try {
+      chrome.runtime.sendMessage({ type, ...payload }, () => {
+        void chrome.runtime.lastError;
+        if (type === "imageExampleAdd") rescoreImages();
+      });
+    } catch (e) {}
   }
 
   /* ---------- server-side re-query via FB's own URL params ---------- */
@@ -625,6 +763,11 @@
     // why it's hidden, for debugging (Elements panel / debug report)
     if (r.hide && r.reason) anchor.dataset.mplensWhy = r.reason;
     else if (anchor.dataset.mplensWhy) delete anchor.dataset.mplensWhy;
+    // image scores, for tuning thresholds (Elements panel)
+    const v = settings.imageFilter && imgVerdicts.get(listingId(anchor));
+    if (v && v.state === "done") {
+      anchor.dataset.mplensImg = `match=${v.res.blockShare ?? "-"} similar=${v.res.similarity ?? "-"}`;
+    }
     const cell = c.cell;
     if (r.unrendered) {
       renderWatch.observe(cell);
@@ -1107,12 +1250,15 @@
     if (!id) return;
     const title = (anchor.__mplens && anchor.__mplens.title) || "";
     setDismissed(id, { t: Date.now(), title });
+    const url = thumbnailUrl(anchor);
+    if (url) sendExample("imageExampleAdd", { items: [{ id, image_url: url, title }] });
     processAnchors(document.querySelectorAll(`a[href*="/marketplace/item/${id}"]`));
     showToast(id);
   }
 
   function undismiss(id) {
     setDismissed(id, null);
+    sendExample("imageExampleRemove", { ids: [id] });
     fullPass();
   }
 
@@ -1382,7 +1528,7 @@
     subtree: true,
     characterData: true,
     attributes: true,
-    attributeFilter: ["href"]
+    attributeFilter: ["href", "src"]
   });
 
   /* ---------- debug: page-structure report ----------

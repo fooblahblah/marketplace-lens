@@ -121,7 +121,43 @@ async function cachedGeocodePlace(place) {
   return res;
 }
 
+/* ---------- image service (server/, on your own GPU machine) ----------
+ * Called from here rather than the content script: an https Facebook page
+ * may not call a plain-http address on your network, the extension may (once
+ * you grant it that host in the popup). The token stays in storage.local. */
+async function imageRequest(path, body, timeoutMs) {
+  const { imageServer } = await chrome.storage.sync.get({ imageServer: "" });
+  const { imageToken } = await chrome.storage.local.get({ imageToken: "" });
+  if (!imageServer) throw new Error("no image server set");
+  const r = await fetch(imageServer.replace(/\/+$/, "") + path, {
+    method: body ? "POST" : "GET",
+    headers: { "Content-Type": "application/json", "X-Mplens-Token": imageToken },
+    body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(timeoutMs)
+  });
+  if (!r.ok) throw new Error(r.status === 401 ? "wrong token" : "HTTP " + r.status);
+  return r.json();
+}
+
+function relay(promise, sendResponse) {
+  promise.then(sendResponse, (e) => sendResponse({ error: String((e && e.message) || e) }));
+  return true;
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg.type === "imageScore") {
+    return relay(imageRequest("/score", { items: msg.items, prompts: msg.prompts }, 2800), sendResponse);
+  }
+  if (msg.type === "imageExampleAdd") {
+    return relay(imageRequest("/examples", { items: msg.items }, 8000), sendResponse);
+  }
+  if (msg.type === "imageExampleRemove") {
+    const body = msg.all ? { all: true } : { ids: msg.ids };
+    return relay(imageRequest("/examples/remove", body, 8000), sendResponse);
+  }
+  if (msg.type === "imageHealth") {
+    return relay(imageRequest("/health", null, 5000), sendResponse);
+  }
   if (msg.type === "geocodePlace") {
     cachedGeocodePlace(msg.place).then(sendResponse);
     return true;

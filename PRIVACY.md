@@ -47,12 +47,22 @@ you visit (to hide listings and to set Facebook's own filter URL parameters).
 This processing happens entirely in your browser; nothing from those pages is
 sent to the developer.
 
+## Optional image filter
+
+If you turn on the image filter, the extension sends each listing's ID,
+title and thumbnail address to the image service **you** configure, normally a
+machine on your own network. That service downloads the thumbnail from
+Facebook's image CDN to score it. Nothing goes to the developer or any other
+third party. The service's token is stored only in this browser
+(`chrome.storage.local`).
+
 ## What we do NOT do
 
 - No selling or sharing of personal data.
 - No advertising or ad injection.
 - No tracking or fingerprinting.
-- No collection of facial images or personal identifiers.
+- No collection of facial images or personal identifiers. (The optional image
+  filter processes listing thumbnails only on the machine you run it on.)
 - No remotely-hosted code.
 
 ## Permissions

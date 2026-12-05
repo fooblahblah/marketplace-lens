@@ -21,7 +21,18 @@ const DEFAULTS = {
   showDismiss: true,
   hideSponsored: true,
   hideStyle: "compact",
-  debug: false
+  debug: false,
+  imageFilter: false,
+  imagePrompts: [
+    "a photo of a woman posing in lingerie or underwear",
+    "a photo of a woman in a bikini or swimsuit",
+    "a sexy or suggestive photo of a woman",
+    "a photo of a young woman posing for the camera",
+    "a photo of a woman posing with a car, truck or van"
+  ],
+  imageThreshold: 0.5,
+  imageSimilarity: 0.9,
+  imageServer: ""
 };
 
 const LIST_FIELDS = [
@@ -33,11 +44,14 @@ const LIST_FIELDS = [
 const BOOL_FIELDS = [
   "enabled", "hideUnknownLocation", "hideShipped", "showBadge", "debug",
   "radiusEnabled", "sortNewest", "localPickupOnly", "steerFb", "tidyGrid",
-  "showDismiss", "hideSponsored"
+  "showDismiss", "hideSponsored", "imageFilter"
 ];
-const NUM_FIELDS = ["priceMin", "priceMax", "radiusMiles"];
+const NUM_FIELDS = ["priceMin", "priceMax", "radiusMiles", "imageThreshold", "imageSimilarity"];
 const SELECT_FIELDS = ["recency"];          // numeric values
 const CHOICE_FIELDS = ["hideStyle"];        // string values
+const TEXT_FIELDS = ["imageServer"];
+// one prompt per line, case and commas kept (unlike the keyword lists)
+const LINE_FIELDS = ["imagePrompts"];
 
 const $ = (id) => document.getElementById(id);
 
@@ -59,7 +73,10 @@ function load() {
     NUM_FIELDS.forEach((k) => ($(k).value = s[k] == null ? "" : s[k]));
     SELECT_FIELDS.forEach((k) => ($(k).value = String(s[k] ?? 0)));
     CHOICE_FIELDS.forEach((k) => ($(k).value = s[k] ?? DEFAULTS[k]));
+    TEXT_FIELDS.forEach((k) => ($(k).value = s[k] || ""));
+    LINE_FIELDS.forEach((k) => ($(k).value = (s[k] || []).join("\n")));
     syncRadiusBody(); // run AFTER checkbox state is restored, not before
+    syncImageBody();
   });
 }
 
@@ -73,6 +90,8 @@ function collect() {
   });
   SELECT_FIELDS.forEach((k) => (out[k] = Number($(k).value)));
   CHOICE_FIELDS.forEach((k) => (out[k] = $(k).value));
+  TEXT_FIELDS.forEach((k) => (out[k] = $(k).value.trim()));
+  LINE_FIELDS.forEach((k) => (out[k] = $(k).value.split("\n").map((l) => l.trim()).filter(Boolean)));
   return out;
 }
 
@@ -98,16 +117,19 @@ document.addEventListener("DOMContentLoaded", () => {
   load();
 
   // text/number inputs: debounced auto-save
-  [...LIST_FIELDS, ...NUM_FIELDS].forEach((k) =>
+  [...LIST_FIELDS, ...NUM_FIELDS, ...TEXT_FIELDS, ...LINE_FIELDS].forEach((k) =>
     $(k).addEventListener("input", scheduleSave)
   );
-  // toggles: save immediately
-  BOOL_FIELDS.forEach((k) => $(k).addEventListener("change", save));
+  // toggles: save immediately (the image filter first asks for host access)
+  BOOL_FIELDS.filter((k) => k !== "imageFilter")
+    .forEach((k) => $(k).addEventListener("change", save));
   // selects: save immediately
   [...SELECT_FIELDS, ...CHOICE_FIELDS].forEach((k) => $(k).addEventListener("change", save));
 
   $("clear").addEventListener("click", () => {
-    chrome.storage.sync.set(DEFAULTS, () => {
+    // keep the image service address; everything else goes back to defaults
+    const { imageServer, ...rest } = DEFAULTS;
+    chrome.storage.sync.set(rest, () => {
       load();
       flashSaved();
     });
@@ -135,10 +157,27 @@ document.addEventListener("DOMContentLoaded", () => {
     btn.classList.remove("confirm");
     btn.textContent = "Restore all";
     chrome.storage.local.remove("dismissed");
+    // the image service learns from dismissals: forget those examples too
+    chrome.runtime.sendMessage({ type: "imageExampleRemove", all: true }, () => void chrome.runtime.lastError);
   });
   $("clearAllowed").addEventListener("click", () => chrome.storage.local.remove("allowed"));
   $("forgetRejected").addEventListener("click", () => {
     chrome.storage.local.remove("ruleCache");
+  });
+
+  // ---- image filter ----
+  chrome.storage.local.get({ imageToken: "" }, ({ imageToken }) => ($("imageToken").value = imageToken));
+  $("imageToken").addEventListener("input", () => {
+    chrome.storage.local.set({ imageToken: $("imageToken").value.trim() });
+  });
+  $("imageFilter").addEventListener("change", async (e) => {
+    if (e.target.checked && !(await grantServerAccess())) e.target.checked = false;
+    syncImageBody();
+    save();
+    if (e.target.checked) testImageService();
+  });
+  $("imageTest").addEventListener("click", async () => {
+    if (await grantServerAccess()) testImageService();
   });
 
   // ---- radius center ----
@@ -195,6 +234,51 @@ function refreshMemory() {
     $("rejectedCount").textContent = `${r} remembered from filters`;
     $("forgetRejected").disabled = r === 0;
   });
+}
+
+// The fields stay usable while the filter is off: the address and token have
+// to be filled in before it can be turned on.
+function syncImageBody() {}
+
+function setImageStatus(text, kind) {
+  const st = $("imageStatus");
+  st.className = "center-status" + (kind ? " " + kind : "");
+  st.textContent = text;
+  st.scrollIntoView({ block: "nearest", behavior: "smooth" });
+}
+
+// The extension may only call the image service once you allow that host.
+// Must run inside the click/change handler (a user gesture).
+async function grantServerAccess() {
+  let origin;
+  try {
+    const u = new URL($("imageServer").value.trim());
+    if (u.protocol !== "http:" && u.protocol !== "https:") throw new Error();
+    origin = `${u.protocol}//${u.hostname}/*`;      // match patterns can't carry a port
+  } catch (e) {
+    setImageStatus("enter the image service address first (e.g. http://192.168.1.50:8000), then the token", "err");
+    $("imageServer").focus();
+    return false;
+  }
+  save();                                          // the background reads it from storage
+  let ok = false, failed = false;
+  try { ok = await chrome.permissions.request({ origins: [origin] }); }
+  catch (e) { failed = true; }
+  if (failed) setImageStatus("Chrome couldn't ask for access here: use the toolbar icon's popup for this step", "err");
+  else if (!ok) setImageStatus("access to that address was not allowed", "err");
+  return ok;
+}
+
+function testImageService() {
+  setImageStatus("contacting the image service…");
+  // give the debounced saves (address, token) a moment to land
+  setTimeout(() => {
+    chrome.runtime.sendMessage({ type: "imageHealth" }, (r) => {
+      if (chrome.runtime.lastError || !r) setImageStatus("no answer from the extension", "err");
+      else if (r.error) setImageStatus("can't use the service: " + r.error, "err");
+      else setImageStatus(`✓ ${r.device} · ${r.cached} photos cached · ${r.usableExamples} dismissed examples`, "ok");
+    });
+  }, 400);
 }
 
 function syncRadiusBody() {

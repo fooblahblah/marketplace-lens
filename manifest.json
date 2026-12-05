@@ -4,6 +4,7 @@
   "version": "1.0.0",
   "description": "Enforce location, price, and keyword filters on Facebook Marketplace desktop web. Hides listings that don't match your rules.",
   "permissions": ["storage"],
+  "optional_host_permissions": ["http://*/*", "https://*/*"],
   "host_permissions": [
     "*://*.facebook.com/*",
     "https://geocoding-api.open-meteo.com/*",

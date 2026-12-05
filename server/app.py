@@ -1,0 +1,371 @@
+"""Marketplace Lens image service.
+
+Scores Facebook Marketplace listing thumbnails for the extension, on your own GPU.
+Each thumbnail is turned into an image embedding with SigLIP 2, then compared
+with:
+  - text prompts the extension sends ("a woman posing in lingerie", ...):
+    SigLIP's sigmoid gives an independent match probability per prompt;
+  - example listings you dismissed with ×: cosine similarity to the closest one.
+The extension applies its own thresholds to those raw numbers.
+
+Embeddings are cached by listing ID in SQLite, so each image is downloaded and
+embedded once; rescoring a cached listing is a few dot products.
+
+Environment:
+  MPLENS_TOKEN  shared secret; requests must send it as X-Mplens-Token (unset = open)
+  MPLENS_MODEL  Hugging Face model id (default google/siglip2-so400m-patch14-384)
+  MPLENS_DATA   data directory for the SQLite database and score log (default ./data)
+"""
+
+import asyncio
+import json
+import logging
+import os
+import sqlite3
+import threading
+import time
+from contextlib import asynccontextmanager
+from io import BytesIO
+from urllib.parse import urlparse
+
+import httpx
+import numpy as np
+import torch
+from fastapi import Depends, FastAPI, Header, HTTPException
+from PIL import Image
+from pydantic import BaseModel, Field
+from transformers import AutoModel, AutoProcessor
+
+MODEL_ID = os.environ.get("MPLENS_MODEL", "google/siglip2-so400m-patch14-384")
+TOKEN = os.environ.get("MPLENS_TOKEN", "")
+DATA_DIR = os.environ.get("MPLENS_DATA", os.path.join(os.path.dirname(__file__), "data"))
+
+EMBED_BATCH = 32
+FETCH_CONCURRENCY = 16
+FETCH_TIMEOUT_S = 6.0
+MAX_IMAGE_BYTES = 8 * 1024 * 1024
+# only listing thumbnails: never fetch arbitrary URLs a client sends
+ALLOWED_IMAGE_HOSTS = ("fbcdn.net", "facebook.com")
+
+# Everyday Marketplace subjects. The block prompts are scored *against* these:
+# a thumbnail's blockShare is how much of its match goes to the block prompts.
+NEUTRAL_PROMPTS = [
+    "a photo of a car or truck", "a photo of a motorcycle or dirt bike", "a photo of a bicycle",
+    "a photo of furniture", "a photo of a house or apartment interior", "a photo of tools",
+    "a photo of electronics", "a photo of a vehicle part", "a photo of sports equipment",
+    "a photo of a dog or cat", "a photo of clothing on a hanger or laid flat", "a photo of shoes",
+    "a photo of a trailer or camper", "a photo of a boat", "a photo of toys", "a photo of appliances",
+    "a photo of a backpack or bag", "a screenshot with text", "a product advertisement",
+    "a photo of a man", "a photo of a family", "a photo of a yard or garden",
+]
+
+log = logging.getLogger("mplens")
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+logging.getLogger("httpx").setLevel(logging.WARNING)
+
+
+# ---------- model ----------
+class Embedder:
+    def __init__(self) -> None:
+        # NVIDIA (CUDA), Apple silicon (MPS, Metal), else CPU
+        if torch.cuda.is_available():
+            self.device = "cuda"
+        elif torch.backends.mps.is_available():
+            self.device = "mps"
+        else:
+            self.device = "cpu"
+        self.dtype = torch.float32 if self.device == "cpu" else torch.float16
+        t0 = time.time()
+        self.model = AutoModel.from_pretrained(MODEL_ID, dtype=self.dtype).to(self.device).eval()
+        self.processor = AutoProcessor.from_pretrained(MODEL_ID)
+        self.scale = self.model.logit_scale.detach().exp().item()
+        self.bias = self.model.logit_bias.detach().item()
+        self.lock = threading.Lock()          # one GPU batch at a time
+        self.text_cache: dict[str, np.ndarray] = {}
+        log.info("loaded %s on %s in %.1fs", MODEL_ID, self.device, time.time() - t0)
+
+    @staticmethod
+    def _features(out) -> torch.Tensor:
+        # get_*_features returns a tensor in some transformers versions and a
+        # model output in others
+        if isinstance(out, torch.Tensor):
+            return out
+        return out.pooler_output
+
+    @torch.no_grad()
+    def embed_images(self, images: list[Image.Image]) -> np.ndarray:
+        with self.lock:
+            inputs = self.processor(images=images, return_tensors="pt").to(self.device)
+            inputs["pixel_values"] = inputs["pixel_values"].to(self.dtype)
+            feats = self._features(self.model.get_image_features(**inputs)).float()
+        return torch.nn.functional.normalize(feats, dim=-1).cpu().numpy()
+
+    @torch.no_grad()
+    def embed_texts(self, prompts: list[str]) -> np.ndarray:
+        missing = [p for p in dict.fromkeys(prompts) if p not in self.text_cache]
+        if missing:
+            with self.lock:
+                # SigLIP was trained on lowercased text padded to 64 tokens
+                inputs = self.processor(text=[p.lower() for p in missing], padding="max_length",
+                                        max_length=64, return_tensors="pt").to(self.device)
+                feats = self._features(self.model.get_text_features(**inputs)).float()
+            feats = torch.nn.functional.normalize(feats, dim=-1).cpu().numpy()
+            for p, f in zip(missing, feats):
+                self.text_cache[p] = f
+        return np.stack([self.text_cache[p] for p in prompts])
+
+    def prompt_probs(self, text: np.ndarray, image: np.ndarray) -> np.ndarray:
+        """SigLIP's own per-prompt match probability (independent sigmoids)."""
+        logits = self.scale * (text @ image) + self.bias
+        return 1.0 / (1.0 + np.exp(-logits))
+
+    def block_share(self, block: np.ndarray, neutral: np.ndarray, image: np.ndarray) -> tuple[float, int]:
+        """Softmax over block + neutral prompts: share of the match that goes
+        to the block prompts (0..1), and the best block prompt's index."""
+        logits = self.scale * (np.concatenate([block, neutral]) @ image)
+        p = np.exp(logits - logits.max())
+        p /= p.sum()
+        return float(p[:len(block)].sum()), int(np.argmax(p[:len(block)]))
+
+
+# ---------- storage ----------
+class Store:
+    """SQLite: cached embeddings by listing ID, and dismissed examples."""
+
+    def __init__(self, path: str) -> None:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        self.db = sqlite3.connect(path, check_same_thread=False)
+        self.lock = threading.Lock()
+        self.db.executescript("""
+            CREATE TABLE IF NOT EXISTS embeddings (
+              id TEXT PRIMARY KEY, model TEXT, vec BLOB, title TEXT, created REAL);
+            CREATE TABLE IF NOT EXISTS examples (
+              id TEXT PRIMARY KEY, label TEXT, title TEXT, created REAL);
+        """)
+        self.cache: dict[str, np.ndarray] = {}
+        self._load_examples()
+
+    def get(self, listing_id: str) -> np.ndarray | None:
+        v = self.cache.get(listing_id)
+        if v is not None:
+            return v
+        with self.lock:
+            row = self.db.execute("SELECT vec FROM embeddings WHERE id=? AND model=?",
+                                  (listing_id, MODEL_ID)).fetchone()
+        if row is None:
+            return None
+        v = np.frombuffer(row[0], dtype=np.float16).astype(np.float32)
+        self.cache[listing_id] = v
+        return v
+
+    def put(self, listing_id: str, vec: np.ndarray, title: str) -> None:
+        self.cache[listing_id] = vec
+        with self.lock, self.db:
+            self.db.execute("INSERT OR REPLACE INTO embeddings VALUES (?,?,?,?,?)",
+                            (listing_id, MODEL_ID, vec.astype(np.float16).tobytes(), title, time.time()))
+
+    def add_examples(self, items: list[tuple[str, str]], label: str) -> None:
+        with self.lock, self.db:
+            self.db.executemany("INSERT OR REPLACE INTO examples VALUES (?,?,?,?)",
+                                [(i, label, t, time.time()) for i, t in items])
+        self._load_examples()
+
+    def remove_examples(self, ids: list[str] | None) -> int:
+        with self.lock, self.db:
+            if ids is None:
+                n = self.db.execute("DELETE FROM examples").rowcount
+            else:
+                n = self.db.executemany("DELETE FROM examples WHERE id=?", [(i,) for i in ids]).rowcount
+        self._load_examples()
+        return n
+
+    def _load_examples(self) -> None:
+        with self.lock:
+            rows = self.db.execute("""
+                SELECT x.id, x.title, e.vec FROM examples x
+                JOIN embeddings e ON e.id = x.id AND e.model = ?
+                WHERE x.label = 'block'""", (MODEL_ID,)).fetchall()
+        self.example_ids = [r[0] for r in rows]
+        self.example_titles = [r[1] for r in rows]
+        self.example_matrix = (np.stack([np.frombuffer(r[2], dtype=np.float16).astype(np.float32) for r in rows])
+                               if rows else None)
+
+    def counts(self) -> dict:
+        with self.lock:
+            cached = self.db.execute("SELECT COUNT(*) FROM embeddings WHERE model=?", (MODEL_ID,)).fetchone()[0]
+            examples = self.db.execute("SELECT COUNT(*) FROM examples").fetchone()[0]
+        return {"cached": cached, "examples": examples, "usableExamples": len(self.example_ids)}
+
+
+# ---------- image fetching ----------
+def allowed_image_url(url: str) -> bool:
+    try:
+        u = urlparse(url)
+    except ValueError:
+        return False
+    host = (u.hostname or "").lower()
+    return u.scheme == "https" and any(host == h or host.endswith("." + h) for h in ALLOWED_IMAGE_HOSTS)
+
+
+async def fetch_image(client: httpx.AsyncClient, sem: asyncio.Semaphore, url: str) -> Image.Image | None:
+    if not allowed_image_url(url):
+        return None
+    async with sem:
+        try:
+            r = await client.get(url, timeout=FETCH_TIMEOUT_S)
+            if r.status_code != 200 or len(r.content) > MAX_IMAGE_BYTES:
+                return None
+            img = Image.open(BytesIO(r.content))
+            img.load()
+            return img.convert("RGB")
+        except Exception as e:  # network trouble or an undecodable image
+            log.warning("image fetch failed: %s", e)
+            return None
+
+
+# ---------- app ----------
+state: dict = {}
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    state["store"] = Store(os.path.join(DATA_DIR, "mplens.db"))
+    state["embedder"] = await asyncio.to_thread(Embedder)
+    state["client"] = httpx.AsyncClient(
+        follow_redirects=True,
+        headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) marketplace-lens-server"})
+    state["sem"] = asyncio.Semaphore(FETCH_CONCURRENCY)
+    state["score_log"] = open(os.path.join(DATA_DIR, "scores.jsonl"), "a", buffering=1)
+    if not TOKEN:
+        log.warning("MPLENS_TOKEN is not set: the service accepts requests from anyone on the network")
+    yield
+    await state["client"].aclose()
+    state["score_log"].close()
+
+
+app = FastAPI(title="Marketplace Lens image service", lifespan=lifespan)
+
+
+def check_token(x_mplens_token: str = Header(default="")) -> None:
+    if TOKEN and x_mplens_token != TOKEN:
+        raise HTTPException(status_code=401, detail="bad or missing X-Mplens-Token")
+
+
+class Item(BaseModel):
+    id: str = Field(pattern=r"^\d{1,25}$")
+    image_url: str | None = None
+    title: str = ""
+
+
+class ScoreRequest(BaseModel):
+    items: list[Item] = Field(max_length=200)
+    prompts: list[str] = Field(default=[], max_length=50)     # what to block
+    neutral: list[str] | None = Field(default=None, max_length=100)  # None = NEUTRAL_PROMPTS
+
+
+class ExamplesRequest(BaseModel):
+    items: list[Item] = Field(max_length=200)
+    label: str = "block"
+
+
+class RemoveRequest(BaseModel):
+    ids: list[str] | None = None   # None = remove every example
+    all: bool = False
+
+
+async def ensure_embeddings(items: list[Item], stats: dict | None = None) -> dict[str, np.ndarray]:
+    """Embedding per listing ID, downloading and embedding the ones not cached.
+    `stats` (optional) receives timings: new images, fetch ms, embed ms."""
+    store: Store = state["store"]
+    out: dict[str, np.ndarray] = {}
+    todo: list[Item] = []
+    for it in items:
+        v = store.get(it.id)
+        if v is not None:
+            out[it.id] = v
+        elif it.image_url and it.id not in {t.id for t in todo}:
+            todo.append(it)
+    if not todo:
+        return out
+
+    t0 = time.perf_counter()
+    images = await asyncio.gather(*(fetch_image(state["client"], state["sem"], it.image_url) for it in todo))
+    t1 = time.perf_counter()
+    ready = [(it, img) for it, img in zip(todo, images) if img is not None]
+    for start in range(0, len(ready), EMBED_BATCH):
+        chunk = ready[start:start + EMBED_BATCH]
+        vecs = await asyncio.to_thread(state["embedder"].embed_images, [img for _, img in chunk])
+        for (it, _), v in zip(chunk, vecs):
+            store.put(it.id, v, it.title)
+            out[it.id] = v
+    if stats is not None:
+        stats.update(new=len(todo), fetchMs=round((t1 - t0) * 1000),
+                     embedMs=round((time.perf_counter() - t1) * 1000))
+    return out
+
+
+@app.get("/")
+async def root():
+    return {"service": "Marketplace Lens image service",
+            "use": "enter this address in the extension popup under Image filter, with the token",
+            "endpoints": ["/health", "/score", "/examples", "/examples/remove"]}
+
+
+@app.get("/health")
+async def health(_: None = Depends(check_token)):
+    e: Embedder = state["embedder"]
+    return {"ok": True, "model": MODEL_ID, "device": e.device, **state["store"].counts()}
+
+
+@app.post("/score")
+async def score(req: ScoreRequest, _: None = Depends(check_token)):
+    t0 = time.perf_counter()
+    store: Store = state["store"]
+    e: Embedder = state["embedder"]
+    stats: dict = {}
+    vecs = await ensure_embeddings(req.items, stats)
+    text = e.embed_texts(req.prompts) if req.prompts else None
+    neutral = e.embed_texts(req.neutral if req.neutral is not None else NEUTRAL_PROMPTS)
+    examples = store.example_matrix
+
+    results = []
+    for it in req.items:
+        v = vecs.get(it.id)
+        if v is None:
+            results.append({"id": it.id, "error": "no image"})
+            continue
+        r: dict = {"id": it.id}
+        if text is not None:
+            share, i = e.block_share(text, neutral, v)
+            r["blockShare"] = round(share, 4)
+            r["prompt"] = i
+            r["promptProb"] = round(float(e.prompt_probs(text[i:i + 1], v)[0]), 4)
+        if examples is not None:
+            sims = examples @ v
+            j = int(np.argmax(sims))
+            r["similarity"] = round(float(sims[j]), 4)
+            r["similarTo"] = store.example_ids[j]
+        results.append(r)
+        state["score_log"].write(json.dumps({"t": round(time.time()), "title": it.title[:120], **r}) + "\n")
+
+    ms = (time.perf_counter() - t0) * 1000
+    log.info("scored %d items (%d without image) in %.0f ms; %d new: fetch %s ms, embed %s ms",
+             len(req.items), sum(1 for r in results if "error" in r), ms,
+             stats.get("new", 0), stats.get("fetchMs", 0), stats.get("embedMs", 0))
+    return {"results": results, "ms": round(ms), "examples": len(store.example_ids)}
+
+
+@app.post("/examples")
+async def add_examples(req: ExamplesRequest, _: None = Depends(check_token)):
+    vecs = await ensure_embeddings(req.items)
+    stored = [(it.id, it.title) for it in req.items if it.id in vecs]
+    state["store"].add_examples(stored, req.label)
+    return {"added": len(stored), "missingImage": [it.id for it in req.items if it.id not in vecs]}
+
+
+@app.post("/examples/remove")
+async def remove_examples(req: RemoveRequest, _: None = Depends(check_token)):
+    if req.ids is None and not req.all:
+        raise HTTPException(status_code=400, detail="give ids, or all: true")
+    n = state["store"].remove_examples(None if req.all else req.ids)
+    return {"removed": n}

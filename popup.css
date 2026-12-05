@@ -110,7 +110,7 @@ h2 {
 }
 .field em { font-style: normal; opacity: 0.7; }
 
-textarea, input[type="number"] {
+textarea, input[type="number"], input[type="text"], input[type="password"] {
   width: 100%;
   background: var(--panel);
   border: 1px solid var(--line);
@@ -308,3 +308,6 @@ select option { background: var(--panel); }
 .ghost:disabled { opacity: 0.4; cursor: default; }
 .ghost:disabled:hover { color: var(--dim); border-color: var(--line); }
 .ghost.confirm { color: #e08a7a; border-color: #e08a7a; }
+
+/* image filter */
+#imageServer, #imageToken { font-family: var(--mono); }
