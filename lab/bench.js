@@ -10,10 +10,16 @@ env.useBrowserCache = true;                     // model files cached after the 
 env.backends.onnx.wasm.wasmPaths = chrome.runtime.getURL("lab/vendor/");
 
 const ALL_VARIANTS = [
+  { device: "webgpu", dtype: "fp32" },
   { device: "webgpu", dtype: "fp16" },
   { device: "webgpu", dtype: "q4f16" },
-  { device: "wasm", dtype: "q8" }
+  { device: "wasm", dtype: "fp32" }
 ];
+// real photos (Wikimedia Commons thumbnails), compared with PyTorch on the GPU box
+const PHOTOS = {
+  dog: "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/bd/Golden_Retriever_Dukedestiny01_drvd.jpg/500px-Golden_Retriever_Dukedestiny01_drvd.jpg",
+  bicycle: "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/41/Left_side_of_Flying_Pigeon.jpg/500px-Left_side_of_Flying_Pigeon.jpg"
+};
 // ?variants=wasm:q8,webgpu:fp16 runs a subset; ?auto runs on load
 const params = new URLSearchParams(location.search);
 const VARIANTS = params.get("variants")
@@ -88,6 +94,15 @@ async function runVariant(processor, { device, dtype }) {
     }
     const out = await embed([testPattern(0)]);
     r.pattern0 = normalize(Array.from(out.data)).map((x) => +x.toFixed(5));
+    r.photos = {};
+    for (const [name, url] of Object.entries(PHOTOS)) {
+      try {
+        const o = await embed([await RawImage.fromURL(url)]);
+        r.photos[name] = normalize(Array.from(o.data)).map((x) => +x.toFixed(5));
+      } catch (e) {
+        log(`   photo ${name}: ${e.message || e}`);
+      }
+    }
     await model.dispose?.();
   } catch (e) {
     r.error = String(e && e.message || e);
