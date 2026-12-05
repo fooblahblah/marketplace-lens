@@ -21,7 +21,7 @@ html.mplens-gate .mplens-row > :not([data-mplens-tile="ok"]):not([data-mplens-ti
   width: 0;
   height: 0;
 }
-html:not(.mplens-dismiss-on) .mplens-x-wrap { display: none !important; }
+html:not(.mplens-dismiss-on) .mplens-x { display: none !important; }
 .mplens-x {
   position: absolute;
   top: 8px;
@@ -264,3 +264,23 @@ html:not(.mplens-dismiss-on) .mplens-x-wrap { display: none !important; }
 }
 .mplens-hp-actions button:hover { color: #f4e3b0; border-color: #8a7330; }
 .mplens-hp-link { cursor: pointer; }
+
+/* "hide again" on a listing revealed with "show": always visible, so it's
+ * clear which listings you've revealed */
+.mplens-rehide { display: none; }
+.mplens-revealed > .mplens-x-wrap .mplens-rehide {
+  display: block;
+  position: absolute;
+  top: 8px;
+  left: 40px;
+  white-space: nowrap;
+  padding: 5px 10px;
+  font: 600 12px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  color: #f4e3b0;
+  background: rgba(20, 22, 26, 0.82);
+  border: 1px solid #8a7330;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.mplens-revealed > .mplens-x-wrap .mplens-rehide:hover { background: #2a2620; }
+html:not(.mplens-dismiss-on) .mplens-revealed > .mplens-x-wrap .mplens-rehide { left: 8px; }

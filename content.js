@@ -102,6 +102,7 @@
   const SHOW = { hide: false };
   const PENDING = { hide: false, pending: true };
   const UNRENDERED = { hide: false, pending: true, unrendered: true };
+  const REVEALED = { hide: false, revealed: true };
 
   // Ad labels: a line that is just "Ad" or "Sponsored". Facebook puts a
   // zero-width space in front of "Ad", so those characters are stripped first.
@@ -433,7 +434,8 @@
   function decide(anchor, cell) {
     if (!settings.enabled) return SHOW;
     const id = listingId(anchor);
-    if (id && (revealed.has(id) || allowed[id])) return SHOW;   // "show" / "always show"
+    if (id && revealed.has(id)) return REVEALED;   // "show" clicked: until reload or "hide again"
+    if (id && allowed[id]) return SHOW;            // "always show"
     if (id && (dismissed[id] || rejected.has(id))) {
       return { hide: true, reason: dismissed[id] ? "dismissed" : "remembered" };
     }
@@ -596,7 +598,8 @@
       if (DEBUG) perf.unrendered++;
     }
     setHidden(cell, !!r.hide, r.reason, c.fallback);
-    if (!r.hide) ensureDismissButton(cell, anchor);
+    cell.classList.toggle("mplens-revealed", !!r.revealed);
+    if (!r.hide) ensureCardButtons(cell, !!listingId(anchor) && settings.showDismiss, !!r.revealed);
   }
 
   /* ---------- hiding: remove or cover ----------
@@ -691,8 +694,11 @@
       return;
     }
     tile.__mplensTitle = lines.find((l) => !/^\d+:\d+ \/ \d+:\d+$/.test(l) && !AD_LINE.test(l)) || "Ad";
-    const isAd = settings.enabled && settings.hideSponsored && !tile.dataset.mplensRevealed &&
-      lines.some((l) => AD_LINE.test(l));
+    const adLabel = settings.enabled && settings.hideSponsored && lines.some((l) => AD_LINE.test(l));
+    const isAd = adLabel && !tile.dataset.mplensRevealed;
+    const revealedAd = adLabel && !!tile.dataset.mplensRevealed;
+    tile.classList.toggle("mplens-revealed", revealedAd);
+    if (revealedAd) ensureCardButtons(tile, false, true);
     // a covered ad stays "ok" for the gate: its cover has to be visible
     tile.dataset.mplensTile = isAd && settings.hideStyle !== "cover" ? "ad" : "ok";
     setHidden(tile, isAd, "ad", false);
@@ -720,20 +726,49 @@
   const X_ICON =
     '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"></line><line x1="18" y1="6" x2="6" y2="18"></line></svg>';
 
-  function ensureDismissButton(cell, anchor) {
-    if (!settings.showDismiss || !listingId(anchor)) return;
-    if (cell.querySelector(":scope > .mplens-x-wrap")) return;
-    cell.classList.add("mplens-cell");
-    const wrap = document.createElement("div");
-    wrap.className = "mplens-x-wrap";
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "mplens-x";
-    btn.title = "Dismiss: never show this listing again";
-    btn.setAttribute("aria-label", "Dismiss listing");
-    btn.innerHTML = X_ICON;
-    wrap.appendChild(btn);
-    cell.prepend(wrap);
+  // × (dismiss) and, on a listing revealed with "show", "hide again". They
+  // share one wrapper at the card's top-left.
+  function ensureCardButtons(cell, dismiss, rehide) {
+    if (!dismiss && !rehide) return;
+    let wrap = cell.querySelector(":scope > .mplens-x-wrap");
+    if (!wrap) {
+      cell.classList.add("mplens-cell");
+      wrap = document.createElement("div");
+      wrap.className = "mplens-x-wrap";
+      cell.prepend(wrap);
+    }
+    if (dismiss && !wrap.querySelector(".mplens-x")) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "mplens-x";
+      btn.title = "Dismiss: never show this listing again";
+      btn.setAttribute("aria-label", "Dismiss listing");
+      btn.innerHTML = X_ICON;
+      wrap.prepend(btn);
+    }
+    if (rehide && !wrap.querySelector(".mplens-rehide")) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "mplens-rehide";
+      btn.title = "Cover this listing again";
+      btn.textContent = "hide again";
+      wrap.appendChild(btn);
+    }
+  }
+
+  function rehideFrom(btn) {
+    const cell = btn.closest(".mplens-revealed");
+    if (!cell) return;
+    const anchor = cell.matches(ITEM_SEL) ? cell : cell.querySelector(ITEM_SEL);
+    const id = anchor && listingId(anchor);
+    if (id) {
+      revealed.delete(id);
+      processAnchors(document.querySelectorAll(`a[href*="/marketplace/item/${id}"]`));
+    } else {                                      // an ad tile
+      delete cell.dataset.mplensRevealed;
+      checkTile(cell);
+      scheduleBadge();
+    }
   }
 
   function isOurs(n) {
@@ -746,13 +781,14 @@
   // on it before FB's own handlers (on its React root) can open the listing.
   for (const type of ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "auxclick"]) {
     window.addEventListener(type, (e) => {
-      const el = e.target instanceof Element && e.target.closest(".mplens-x, .mplens-cover");
+      const el = e.target instanceof Element && e.target.closest(".mplens-x, .mplens-cover, .mplens-rehide");
       if (!el) return;
       // also swallows clicks anywhere on a cover, so a covered card can't open
       e.preventDefault();
       e.stopImmediatePropagation();
       if (e.type !== "click") return;
       if (el.matches(".mplens-x")) dismissFrom(el);
+      else if (el.matches(".mplens-rehide")) rehideFrom(el);
       else if (e.target.closest(".mplens-show")) revealFrom(e.target);
     }, true);
   }
