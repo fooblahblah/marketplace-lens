@@ -45,6 +45,8 @@ So: FB does the coarse server-side narrowing it's good at; we do the strict enfo
 - **Sort newest first** / **Local pickup only** — server-side, via FB's own params (also search/category pages).
 - **Keywords → Must include / Exclude** — matched against the whole card text.
 - **Price Min / Max** — pushed to FB server-side *and* enforced locally as a backstop.
+- **Display → Hidden listings** — **Cover with a tile** (default) keeps a hidden listing's slot and lays a plain tile over it naming the reason, with a **show** link; Facebook's grid stays intact. **Remove** takes the listing out entirely, which leaves gaps at the ends of rows: Facebook's feed is made of separate row containers that can't be reflowed.
+- **The "n hidden" count** on the launcher pill opens a list of what's hidden on the page, with thumbnails, price and reason. **Show** reveals a listing until you reload; **Always** never hides it again (it also undoes a dismissal). Clear the always-shown list in the popup.
 - **Display → Tidy layout** — collapses the gaps left behind when cards are hidden (helps most on the masonry home feed). Best-effort layout override; toggle off if any page looks wrong.
 - **Display → Badge** — bottom-right counter showing hidden count, radius, and recency window when active.
 - **Hidden listings → Hide sponsored listings** — hides Facebook's ad tiles (the tiles in the listing rows labelled "Ad") and any listing card labelled "Sponsored".

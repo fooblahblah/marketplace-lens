@@ -134,6 +134,10 @@
         <button id="restoreDismissed" class="ghost">Restore all</button>
       </div>
       <div class="memory-row">
+        <span class="memory-count" id="allowedCount">0 always shown</span>
+        <button id="clearAllowed" class="ghost">Clear</button>
+      </div>
+      <div class="memory-row">
         <span class="memory-count" id="rejectedCount">0 remembered</span>
         <button id="forgetRejected" class="ghost">Forget</button>
       </div>
@@ -143,6 +147,13 @@
     <!-- DISPLAY -->
     <section>
       <h2>Display</h2>
+      <label class="field">
+        <span>Hidden listings</span>
+        <select id="hideStyle">
+          <option value="cover">Cover with a tile (keeps the grid)</option>
+          <option value="remove">Remove (leaves gaps in rows)</option>
+        </select>
+      </label>
       <label class="check">
         <input type="checkbox" id="tidyGrid" />
         <span>Tidy layout (collapse gaps from hidden items)</span>

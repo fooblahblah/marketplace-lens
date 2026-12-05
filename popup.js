@@ -18,7 +18,8 @@ const DEFAULTS = {
   steerFb: false,
   tidyGrid: true,
   showDismiss: true,
-  hideSponsored: true
+  hideSponsored: true,
+  hideStyle: "cover"
 };
 
 const LIST_FIELDS = [
@@ -33,7 +34,8 @@ const BOOL_FIELDS = [
   "showDismiss", "hideSponsored"
 ];
 const NUM_FIELDS = ["priceMin", "priceMax", "radiusMiles"];
-const SELECT_FIELDS = ["recency"];
+const SELECT_FIELDS = ["recency"];          // numeric values
+const CHOICE_FIELDS = ["hideStyle"];        // string values
 
 const $ = (id) => document.getElementById(id);
 
@@ -54,6 +56,7 @@ function load() {
     BOOL_FIELDS.forEach((k) => ($(k).checked = !!s[k]));
     NUM_FIELDS.forEach((k) => ($(k).value = s[k] == null ? "" : s[k]));
     SELECT_FIELDS.forEach((k) => ($(k).value = String(s[k] ?? 0)));
+    CHOICE_FIELDS.forEach((k) => ($(k).value = s[k] ?? DEFAULTS[k]));
     syncRadiusBody(); // run AFTER checkbox state is restored, not before
   });
 }
@@ -67,6 +70,7 @@ function collect() {
     out[k] = v === "" ? null : Number(v);
   });
   SELECT_FIELDS.forEach((k) => (out[k] = Number($(k).value)));
+  CHOICE_FIELDS.forEach((k) => (out[k] = $(k).value));
   return out;
 }
 
@@ -98,7 +102,7 @@ document.addEventListener("DOMContentLoaded", () => {
   // toggles: save immediately
   BOOL_FIELDS.forEach((k) => $(k).addEventListener("change", save));
   // selects: save immediately
-  SELECT_FIELDS.forEach((k) => $(k).addEventListener("change", save));
+  [...SELECT_FIELDS, ...CHOICE_FIELDS].forEach((k) => $(k).addEventListener("change", save));
 
   $("clear").addEventListener("click", () => {
     chrome.storage.sync.set(DEFAULTS, () => {
@@ -110,7 +114,7 @@ document.addEventListener("DOMContentLoaded", () => {
   // ---- remembered hidden listings ----
   refreshMemory();
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === "local" && (changes.dismissed || changes.ruleCache)) refreshMemory();
+    if (area === "local" && (changes.dismissed || changes.allowed || changes.ruleCache)) refreshMemory();
   });
   // restoring every dismissal can't be undone, so it takes a second click
   $("restoreDismissed").addEventListener("click", (e) => {
@@ -130,6 +134,7 @@ document.addEventListener("DOMContentLoaded", () => {
     btn.textContent = "Restore all";
     chrome.storage.local.remove("dismissed");
   });
+  $("clearAllowed").addEventListener("click", () => chrome.storage.local.remove("allowed"));
   $("forgetRejected").addEventListener("click", () => {
     chrome.storage.local.remove("ruleCache");
   });
@@ -177,7 +182,10 @@ function refreshCenter() {
 }
 
 function refreshMemory() {
-  chrome.storage.local.get(["dismissed", "ruleCache"], ({ dismissed, ruleCache }) => {
+  chrome.storage.local.get(["dismissed", "allowed", "ruleCache"], ({ dismissed, allowed, ruleCache }) => {
+    const a = Object.keys(allowed || {}).length;
+    $("allowedCount").textContent = `${a} always shown`;
+    $("clearAllowed").disabled = a === 0;
     const d = Object.keys(dismissed || {}).length;
     const r = Object.keys((ruleCache && ruleCache.rejected) || {}).length;
     $("dismissedCount").textContent = `${d} dismissed`;

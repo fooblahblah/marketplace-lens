@@ -37,7 +37,8 @@
     steerFb: false,        // best-effort: push center lat/long/radius into FB URL
     tidyGrid: true,        // collapse layout gaps left by hidden cards
     showDismiss: true,     // × button on each card
-    hideSponsored: true    // hide cards labelled "Sponsored"
+    hideSponsored: true,   // hide cards labelled "Sponsored"
+    hideStyle: "cover"     // "cover": tile over the card, keeps the grid; "remove"
   };
 
   // settings that decide whether a card is hidden; changing any of them (or
@@ -58,6 +59,7 @@
   const pending = new Set();         // places being geocoded
 
   let dismissed = {};                // listingId -> {t, title}
+  let allowed = {};                  // listingId -> {t, title}: "always show"
   let ruleSig = "";                  // signature of the rules `rejected` was built under
   let rejected = new Map();          // listingId -> time rejected
   let rejectedDirty = false;
@@ -109,11 +111,12 @@
   async function loadState() {
     const [s, local] = await Promise.all([
       chrome.storage.sync.get(DEFAULTS),
-      chrome.storage.local.get(["geoCenter", "dismissed", "ruleCache"])
+      chrome.storage.local.get(["geoCenter", "dismissed", "allowed", "ruleCache"])
     ]);
     settings = { ...DEFAULTS, ...s };
     center = local.geoCenter || null;
     dismissed = local.dismissed || {};
+    allowed = local.allowed || {};
     ruleSig = computeSig();
     rejected = new Map();
     const rc = local.ruleCache;
@@ -175,14 +178,25 @@
   }
 
   // memory first so the page reacts at once, then merge into storage
-  async function setDismissed(id, entry) {
+  function setDismissed(id, entry) {
     const next = { ...dismissed };
     if (entry) next[id] = entry; else delete next[id];
     dismissed = next;
+    return storeEntry("dismissed", id, entry);
+  }
+
+  function setAllowed(id, entry) {
+    const next = { ...allowed };
+    if (entry) next[id] = entry; else delete next[id];
+    allowed = next;
+    return storeEntry("allowed", id, entry);
+  }
+
+  async function storeEntry(key, id, entry) {
     try {
-      const { dismissed: stored = {} } = await chrome.storage.local.get("dismissed");
+      const { [key]: stored = {} } = await chrome.storage.local.get(key);
       if (entry) stored[id] = entry; else delete stored[id];
-      await chrome.storage.local.set({ dismissed: stored });
+      await chrome.storage.local.set({ [key]: stored });
     } catch (e) {}
   }
 
@@ -203,6 +217,10 @@
     let rerun = false;
     if (changes.dismissed) {
       dismissed = changes.dismissed.newValue || {};
+      rerun = true;
+    }
+    if (changes.allowed) {
+      allowed = changes.allowed.newValue || {};
       rerun = true;
     }
     if (changes.ruleCache) {
@@ -313,7 +331,7 @@
     });
 
     const sponsored = raw.some((l) => AD_LINE.test(l));
-    const data = { price, location: loc, title, sponsored,
+    const data = { price, priceText: priceIdx >= 0 ? raw[priceIdx] : "", location: loc, title, sponsored,
                    text: raw.join(" · ").toLowerCase() };
     anchor.__mplens = data;
     anchor.__mplensText = tc;
@@ -325,10 +343,12 @@
   // that way) it returns all the text run together on one line. A card we hid
   // ourselves is un-hidden just for this read; nothing paints in between.
   function renderedText(el, hiddenBox) {
-    const wasHidden = hiddenBox.classList.contains("mplens-hidden");
-    if (wasHidden) hiddenBox.classList.remove("mplens-hidden");
+    // covered cards hide their content with visibility:hidden, which innerText
+    // also skips, so the cover is lifted for the read too
+    const lifted = ["mplens-hidden", "mplens-covered"].filter((c) => hiddenBox.classList.contains(c));
+    lifted.forEach((c) => hiddenBox.classList.remove(c));
     const text = el.checkVisibility() ? (el.innerText || "") : null;
-    if (wasHidden) hiddenBox.classList.add("mplens-hidden");
+    lifted.forEach((c) => hiddenBox.classList.add(c));
     return text;
   }
 
@@ -406,6 +426,7 @@
   function decide(anchor, cell) {
     if (!settings.enabled) return SHOW;
     const id = listingId(anchor);
+    if (id && (revealed.has(id) || allowed[id])) return SHOW;   // "show" / "always show"
     if (id && (dismissed[id] || rejected.has(id))) {
       return { hide: true, reason: dismissed[id] ? "dismissed" : "remembered" };
     }
@@ -520,8 +541,11 @@
   /* ---------- apply ---------- */
   // Reads (parsing, which forces layout) all happen before writes (classes),
   // so a batch costs one layout rather than one per card.
+  const OUR_UI = "#mplens-panel, #mplens-hidden-panel, #mplens-launcher, #mplens-toast";
+
   function processAnchors(anchors) {
     if (!ready) return;
+    anchors = [...anchors].filter((a) => !a.closest(OUR_UI));
     const t0 = DEBUG ? performance.now() : 0;
     const work = [];
     for (const a of anchors) {
@@ -564,11 +588,67 @@
       renderWatch.observe(cell);
       if (DEBUG) perf.unrendered++;
     }
-    cell.classList.toggle("mplens-hidden", !!r.hide);
-    if (r.hide && settings.tidyGrid && !c.fallback && cell.parentElement) {
+    setHidden(cell, !!r.hide, r.reason, c.fallback);
+    if (!r.hide) ensureDismissButton(cell, anchor);
+  }
+
+  /* ---------- hiding: remove or cover ----------
+   * Facebook's feed is separate row containers; removing a card leaves a gap
+   * at the end of its row that can't be reflowed. "cover" keeps the card's
+   * slot and lays a plain tile over it instead, so the grid stays intact. */
+  const revealed = new Set();                   // listing IDs shown via "show"
+  const REASONS = {
+    "dismissed": "dismissed", "remembered": "filtered", "no-location": "no location",
+    "location-block": "location", "location-allow": "location", "keyword-exclude": "keyword",
+    "keyword-include": "keyword", "price": "price", "radius": "distance",
+    "geocode-miss": "unknown place", "sponsored": "ad", "ad": "ad",
+    "image-match": "photo match", "image-similar": "like one you dismissed"
+  };
+
+  function setHidden(cell, hide, reason, fallback) {
+    // a fallback cell is the link itself: nothing to lay a tile over
+    const cover = hide && settings.hideStyle === "cover" && !fallback;
+    cell.classList.toggle("mplens-hidden", hide && !cover);
+    cell.classList.toggle("mplens-covered", cover);
+    if (cover) ensureCover(cell, reason);
+    if (hide && !cover && settings.tidyGrid && !fallback && cell.parentElement) {
       cell.parentElement.classList.add("mplens-grid");
     }
-    if (!r.hide) ensureDismissButton(cell, anchor);
+  }
+
+  function ensureCover(cell, reason) {
+    let tile = cell.querySelector(":scope > .mplens-cover");
+    if (!tile) {
+      // the tile is positioned against the card; Facebook's cards are static
+      // flex items, so making them relative doesn't move anything
+      if (getComputedStyle(cell).position === "static") cell.classList.add("mplens-pos");
+      const cs = getComputedStyle(cell);
+      tile = document.createElement("div");
+      tile.className = "mplens-cover";
+      tile.style.inset = `${cs.paddingTop} ${cs.paddingRight} ${cs.paddingBottom} ${cs.paddingLeft}`;
+      tile.innerHTML = '<span class="mplens-cover-title">Hidden</span>' +
+        '<span class="mplens-cover-why"></span>' +
+        '<button type="button" class="mplens-show">show</button>';
+      cell.prepend(tile);
+    }
+    const why = REASONS[reason] || "filtered";
+    const label = tile.querySelector(".mplens-cover-why");
+    if (label.textContent !== why) label.textContent = why;
+  }
+
+  function revealFrom(btn, cellArg) {
+    const cell = cellArg || btn.closest(".mplens-covered");
+    if (!cell) return;
+    const anchor = cell.matches(ITEM_SEL) ? cell : cell.querySelector(ITEM_SEL);
+    const id = anchor && listingId(anchor);
+    if (id) {
+      revealed.add(id);
+      processAnchors(document.querySelectorAll(`a[href*="/marketplace/item/${id}"]`));
+    } else {                                      // an ad tile
+      cell.dataset.mplensRevealed = "1";
+      checkTile(cell);
+      scheduleBadge();
+    }
   }
 
   /* ---------- ad tiles ----------
@@ -602,13 +682,15 @@
       tile.dataset.mplensTile = "empty";
       return;
     }
-    const isAd = settings.enabled && settings.hideSponsored && lines.some((l) => AD_LINE.test(l));
-    tile.dataset.mplensTile = isAd ? "ad" : "ok";
-    tile.classList.toggle("mplens-hidden", isAd);
+    tile.__mplensTitle = lines.find((l) => !/^\d+:\d+ \/ \d+:\d+$/.test(l) && !AD_LINE.test(l)) || "Ad";
+    const isAd = settings.enabled && settings.hideSponsored && !tile.dataset.mplensRevealed &&
+      lines.some((l) => AD_LINE.test(l));
+    // a covered ad stays "ok" for the gate: its cover has to be visible
+    tile.dataset.mplensTile = isAd && settings.hideStyle !== "cover" ? "ad" : "ok";
+    setHidden(tile, isAd, "ad", false);
     if (isAd) {
       tile.dataset.mplensWhy = "ad";
       if (DEBUG) perf.adTiles++;
-      if (settings.tidyGrid && tile.parentElement) tile.parentElement.classList.add("mplens-grid");
     } else if (tile.dataset.mplensWhy) {
       delete tile.dataset.mplensWhy;
     }
@@ -648,18 +730,22 @@
 
   function isOurs(n) {
     return n.nodeType === 1 &&
-      (n.classList.contains("mplens-x-wrap") || (n.id || "").startsWith("mplens-"));
+      (n.classList.contains("mplens-x-wrap") || n.classList.contains("mplens-cover") ||
+       (n.id || "").startsWith("mplens-"));
   }
 
   // The × sits inside or next to Facebook's link; swallow every pointer event
   // on it before FB's own handlers (on its React root) can open the listing.
   for (const type of ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "auxclick"]) {
     window.addEventListener(type, (e) => {
-      const btn = e.target instanceof Element && e.target.closest(".mplens-x");
-      if (!btn) return;
+      const el = e.target instanceof Element && e.target.closest(".mplens-x, .mplens-cover");
+      if (!el) return;
+      // also swallows clicks anywhere on a cover, so a covered card can't open
       e.preventDefault();
       e.stopImmediatePropagation();
-      if (e.type === "click") dismissFrom(btn);
+      if (e.type !== "click") return;
+      if (el.matches(".mplens-x")) dismissFrom(el);
+      else if (e.target.closest(".mplens-show")) revealFrom(e.target);
     }, true);
   }
 
@@ -707,7 +793,7 @@
   }
 
   /* ---------- launcher + panel ---------- */
-  let launcherEl = null, countEl = null, panelEl = null;
+  let launcherEl = null, countEl = null, panelEl = null, hiddenPanelEl = null;
 
   function ensureUI() {
     if (launcherEl || !document.body) return;
@@ -729,18 +815,29 @@
     frame.setAttribute("title", "Marketplace Lens settings");
     panelEl.appendChild(frame);
 
+    hiddenPanelEl = document.createElement("div");
+    hiddenPanelEl.id = "mplens-hidden-panel";
+
+    // the magnifier opens settings; the "n hidden" count opens the list of
+    // what's hidden on this page
     launcherEl.addEventListener("click", (e) => {
       e.stopPropagation();
-      panelEl.classList.toggle("open");
+      const onCount = e.target.closest(".mplens-count") && hiddenCells().length > 0;
+      const [open, close] = onCount ? [hiddenPanelEl, panelEl] : [panelEl, hiddenPanelEl];
+      close.classList.remove("open");
+      open.classList.toggle("open");
+      if (open === hiddenPanelEl && open.classList.contains("open")) renderHiddenPanel();
     });
     document.addEventListener("click", (e) => {
-      if (panelEl.classList.contains("open") &&
-          !panelEl.contains(e.target) && e.target !== launcherEl) {
-        panelEl.classList.remove("open");
+      for (const p of [panelEl, hiddenPanelEl]) {
+        if (p.classList.contains("open") && !p.contains(e.target) && !launcherEl.contains(e.target)) {
+          p.classList.remove("open");
+        }
       }
     });
 
     root.appendChild(panelEl);
+    root.appendChild(hiddenPanelEl);
     root.appendChild(launcherEl);
   }
 
@@ -754,7 +851,8 @@
   function updateBadge() {
     ensureUI();
     if (!launcherEl) return;
-    const n = settings.enabled ? document.querySelectorAll(".mplens-hidden").length : 0;
+    if (hiddenPanelEl.classList.contains("open")) renderHiddenPanel();
+    const n = settings.enabled ? document.querySelectorAll(".mplens-hidden, .mplens-covered").length : 0;
     const working =
       settings.enabled && settings.radiusEnabled && !!center && pending.size > 0;
     launcherEl.classList.toggle("mplens-working", working);
@@ -767,6 +865,110 @@
     if (settings.recency) parts.push(settings.recency === 1 ? "24h" : `${settings.recency}d`);
     const suffix = parts.length ? " · " + parts.join(" · ") : "";
     countEl.textContent = `${n} hidden${suffix}`;
+  }
+
+  /* ---------- "n hidden" list ---------- */
+  function hiddenCells() {
+    return [...document.querySelectorAll(".mplens-hidden, .mplens-covered")];
+  }
+
+  function describeHidden(cell) {
+    const anchor = cell.matches(ITEM_SEL) ? cell : cell.querySelector(ITEM_SEL);
+    const img = cell.querySelector("img");
+    const thumb = img ? (img.currentSrc || img.getAttribute("src") || "") : "";
+    if (!anchor) {
+      return { cell, id: null, title: cell.__mplensTitle || "Ad", price: "", reason: "ad", thumb };
+    }
+    const d = anchor.__mplens || {};
+    const id = listingId(anchor);
+    return { cell, id, title: d.title || (id && dismissed[id] && dismissed[id].title) || "Listing",
+             price: d.priceText || "", reason: anchor.dataset.mplensWhy || "remembered", thumb };
+  }
+
+  function renderHiddenPanel() {
+    const items = [];
+    const seen = new Set();
+    for (const cell of hiddenCells()) {
+      const it = describeHidden(cell);
+      if (it.id && seen.has(it.id)) continue;
+      if (it.id) seen.add(it.id);
+      items.push(it);
+    }
+    const head = document.createElement("div");
+    head.className = "mplens-hp-head";
+    head.textContent = `Hidden on this page (${items.length})`;
+    const list = document.createElement("div");
+    list.className = "mplens-hp-list";
+    for (const it of items) list.appendChild(hiddenRow(it));
+    if (!items.length) {
+      const empty = document.createElement("p");
+      empty.className = "mplens-hp-empty";
+      empty.textContent = "Nothing is hidden on this page.";
+      list.appendChild(empty);
+    }
+    const keepScroll = hiddenPanelEl.querySelector(".mplens-hp-list")?.scrollTop || 0;
+    hiddenPanelEl.replaceChildren(head, list);
+    list.scrollTop = keepScroll;
+  }
+
+  // Built with textContent only: titles come from the page.
+  function hiddenRow(it) {
+    const row = document.createElement("div");
+    row.className = "mplens-hp-row";
+    // not an <a href=/marketplace/item/…>: the extension would take its own
+    // panel for listings
+    const thumb = document.createElement("div");
+    thumb.className = "mplens-hp-thumb";
+    if (it.id) {
+      thumb.classList.add("mplens-hp-link");
+      thumb.title = "Open the listing in a new tab";
+      thumb.addEventListener("click", (e) => {
+        e.stopPropagation();
+        window.open(`/marketplace/item/${it.id}/`, "_blank", "noopener");
+      });
+    }
+    if (it.thumb) {
+      const img = document.createElement("img");
+      img.src = it.thumb;
+      img.alt = "";
+      img.loading = "lazy";
+      thumb.appendChild(img);
+    }
+    const text = document.createElement("div");
+    text.className = "mplens-hp-text";
+    const title = document.createElement("div");
+    title.className = "mplens-hp-title";
+    title.textContent = it.title;
+    title.title = it.title;
+    const meta = document.createElement("div");
+    meta.className = "mplens-hp-meta";
+    meta.textContent = [it.price, REASONS[it.reason] || "filtered"].filter(Boolean).join(" · ");
+    text.append(title, meta);
+    const actions = document.createElement("div");
+    actions.className = "mplens-hp-actions";
+    const show = button("Show", "Show it on this page until you reload", () => {
+      revealFrom(it.cell.querySelector(".mplens-show") || it.cell, it.cell);
+    });
+    actions.appendChild(show);
+    if (it.id) {
+      actions.appendChild(button("Always", "Never hide this listing again", () => {
+        const entry = { t: Date.now(), title: it.title };
+        if (dismissed[it.id]) setDismissed(it.id, null);
+        setAllowed(it.id, entry);
+        processAnchors(document.querySelectorAll(`a[href*="/marketplace/item/${it.id}"]`));
+      }));
+    }
+    row.append(thumb, text, actions);
+    return row;
+  }
+
+  function button(label, tip, onClick) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = label;
+    b.title = tip;
+    b.addEventListener("click", (e) => { e.stopPropagation(); onClick(); });
+    return b;
   }
 
   chrome.runtime?.onMessage?.addListener((msg, sender, sendResponse) => {
@@ -890,7 +1092,7 @@
           siblingGrids: g.parentElement ? [...g.parentElement.children].filter((x) => gridSet.has(x)).length : 0,
           cells: [...g.children].map((k) => ({
             box: box(k), style: styleOf(k), hasListing: hasCard(k),
-            hidden: k.classList.contains("mplens-hidden"),
+            hidden: k.classList.contains("mplens-hidden") || k.classList.contains("mplens-covered"),
             why: (k.querySelector("[data-mplens-why]") || {}).dataset?.mplensWhy,
             text: lines(k).slice(0, 4)
           }))
