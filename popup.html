@@ -118,6 +118,28 @@
       </label>
     </section>
 
+    <!-- HIDDEN LISTINGS -->
+    <section>
+      <h2>Hidden listings</h2>
+      <label class="check">
+        <input type="checkbox" id="hideSponsored" />
+        <span>Hide sponsored listings (ads)</span>
+      </label>
+      <label class="check">
+        <input type="checkbox" id="showDismiss" />
+        <span>Show &times; on listings to dismiss them for good</span>
+      </label>
+      <div class="memory-row">
+        <span class="memory-count" id="dismissedCount">0 dismissed</span>
+        <button id="restoreDismissed" class="ghost">Restore all</button>
+      </div>
+      <div class="memory-row">
+        <span class="memory-count" id="rejectedCount">0 remembered</span>
+        <button id="forgetRejected" class="ghost">Forget</button>
+      </div>
+      <p class="note">Dismissed listings stay hidden when you change filters. Remembered ones were hidden by your filters; that memory resets whenever a filter changes.</p>
+    </section>
+
     <!-- DISPLAY -->
     <section>
       <h2>Display</h2>

@@ -16,7 +16,9 @@ const DEFAULTS = {
   sortNewest: false,
   localPickupOnly: false,
   steerFb: false,
-  tidyGrid: true
+  tidyGrid: true,
+  showDismiss: true,
+  hideSponsored: true
 };
 
 const LIST_FIELDS = [
@@ -27,7 +29,8 @@ const LIST_FIELDS = [
 ];
 const BOOL_FIELDS = [
   "enabled", "hideUnknownLocation", "showBadge",
-  "radiusEnabled", "sortNewest", "localPickupOnly", "steerFb", "tidyGrid"
+  "radiusEnabled", "sortNewest", "localPickupOnly", "steerFb", "tidyGrid",
+  "showDismiss", "hideSponsored"
 ];
 const NUM_FIELDS = ["priceMin", "priceMax", "radiusMiles"];
 const SELECT_FIELDS = ["recency"];
@@ -104,6 +107,33 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
 
+  // ---- remembered hidden listings ----
+  refreshMemory();
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === "local" && (changes.dismissed || changes.ruleCache)) refreshMemory();
+  });
+  // restoring every dismissal can't be undone, so it takes a second click
+  $("restoreDismissed").addEventListener("click", (e) => {
+    const btn = e.currentTarget;
+    if (!btn.classList.contains("confirm")) {
+      btn.classList.add("confirm");
+      btn.textContent = "Sure?";
+      clearTimeout(btn._t);
+      btn._t = setTimeout(() => {
+        btn.classList.remove("confirm");
+        btn.textContent = "Restore all";
+      }, 3000);
+      return;
+    }
+    clearTimeout(btn._t);
+    btn.classList.remove("confirm");
+    btn.textContent = "Restore all";
+    chrome.storage.local.remove("dismissed");
+  });
+  $("forgetRejected").addEventListener("click", () => {
+    chrome.storage.local.remove("ruleCache");
+  });
+
   // ---- radius center ----
   refreshCenter();
   refreshRecencyStatus();
@@ -143,6 +173,17 @@ function refreshCenter() {
       st.className = "center-status";
       st.textContent = "no center set";
     }
+  });
+}
+
+function refreshMemory() {
+  chrome.storage.local.get(["dismissed", "ruleCache"], ({ dismissed, ruleCache }) => {
+    const d = Object.keys(dismissed || {}).length;
+    const r = Object.keys((ruleCache && ruleCache.rejected) || {}).length;
+    $("dismissedCount").textContent = `${d} dismissed`;
+    $("restoreDismissed").disabled = d === 0;
+    $("rejectedCount").textContent = `${r} remembered from filters`;
+    $("forgetRejected").disabled = r === 0;
   });
 }
 
