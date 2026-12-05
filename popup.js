@@ -23,13 +23,8 @@ const DEFAULTS = {
   hideStyle: "compact",
   debug: false,
   imageFilter: false,
-  imagePrompts: [
-    "a photo of a woman posing in lingerie or underwear",
-    "a photo of a woman in a bikini or swimsuit",
-    "a sexy or suggestive photo of a woman",
-    "a photo of a young woman posing for the camera",
-    "a photo of a woman posing with a car, truck or van"
-  ],
+  imageCategories: ["posing"],
+  imagePrompts: [],
   imageThreshold: 0.5,
   imageSimilarity: 0.9,
   imageServer: ""
@@ -52,6 +47,14 @@ const CHOICE_FIELDS = ["hideStyle"];        // string values
 const TEXT_FIELDS = ["imageServer"];
 // one prompt per line, case and commas kept (unlike the keyword lists)
 const LINE_FIELDS = ["imagePrompts"];
+// the image descriptions shipped before categories existed (now the "posing" preset)
+const OLD_DEFAULT_PROMPTS = [
+  "a photo of a woman posing in lingerie or underwear",
+  "a photo of a woman in a bikini or swimsuit",
+  "a sexy or suggestive photo of a woman",
+  "a photo of a young woman posing for the camera",
+  "a photo of a woman posing with a car, truck or van"
+];
 
 const $ = (id) => document.getElementById(id);
 
@@ -74,6 +77,14 @@ function load() {
     SELECT_FIELDS.forEach((k) => ($(k).value = String(s[k] ?? 0)));
     CHOICE_FIELDS.forEach((k) => ($(k).value = s[k] ?? DEFAULTS[k]));
     TEXT_FIELDS.forEach((k) => ($(k).value = s[k] || ""));
+    // descriptions saved before categories existed were the "posing" preset
+    let cats = s.imageCategories || DEFAULTS.imageCategories;
+    if ((s.imagePrompts || []).length && s.imagePrompts.every((p) => OLD_DEFAULT_PROMPTS.includes(p))) {
+      s.imagePrompts = [];
+      if (!cats.includes("posing")) cats = [...cats, "posing"];
+      chrome.storage.sync.set({ imagePrompts: [], imageCategories: cats });
+    }
+    document.querySelectorAll("[data-image-cat]").forEach((el) => (el.checked = cats.includes(el.dataset.imageCat)));
     LINE_FIELDS.forEach((k) => ($(k).value = (s[k] || []).join("\n")));
     syncRadiusBody(); // run AFTER checkbox state is restored, not before
     syncImageBody();
@@ -92,6 +103,7 @@ function collect() {
   CHOICE_FIELDS.forEach((k) => (out[k] = $(k).value));
   TEXT_FIELDS.forEach((k) => (out[k] = $(k).value.trim()));
   LINE_FIELDS.forEach((k) => (out[k] = $(k).value.split("\n").map((l) => l.trim()).filter(Boolean)));
+  out.imageCategories = [...document.querySelectorAll("[data-image-cat]:checked")].map((el) => el.dataset.imageCat);
   return out;
 }
 
@@ -125,6 +137,7 @@ document.addEventListener("DOMContentLoaded", () => {
     .forEach((k) => $(k).addEventListener("change", save));
   // selects: save immediately
   [...SELECT_FIELDS, ...CHOICE_FIELDS].forEach((k) => $(k).addEventListener("change", save));
+  document.querySelectorAll("[data-image-cat]").forEach((el) => el.addEventListener("change", save));
 
   $("clear").addEventListener("click", () => {
     // keep the image service address; everything else goes back to defaults

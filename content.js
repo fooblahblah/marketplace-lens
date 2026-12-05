@@ -43,13 +43,8 @@
     debug: false,          // timing log, debug report, page probe (page-hooks.js)
     // image filter: thumbnails are scored by the local GPU service (server/)
     imageFilter: false,
-    imagePrompts: [
-      "a photo of a woman posing in lingerie or underwear",
-      "a photo of a woman in a bikini or swimsuit",
-      "a sexy or suggestive photo of a woman",
-      "a photo of a young woman posing for the camera",
-      "a photo of a woman posing with a car, truck or van"
-    ],
+    imageCategories: ["posing"],  // presets from IMAGE_CATEGORIES
+    imagePrompts: [],      // your own extra descriptions
     imageThreshold: 0.5,   // hide when blockShare >= this
     imageSimilarity: 0.9   // hide when this similar to a dismissed listing
   };
@@ -76,6 +71,37 @@
   let ruleSig = "";                  // signature of the rules `rejected` was built under
   let rejected = new Map();          // listingId -> time rejected
   let rejectedDirty = false;
+
+  // Image filter categories: descriptions measured on real listings. A card's
+  // score is the share of its photo's match that goes to the descriptions you
+  // turned on (vs everyday Marketplace subjects, see server/app.py).
+  const IMAGE_CATEGORIES = {
+    posing: { label: "women posing", prompts: [
+      "a photo of a woman posing in lingerie or underwear",
+      "a photo of a woman in a bikini or swimsuit",
+      "a sexy or suggestive photo of a woman",
+      "a photo of a young woman posing for the camera",
+      "a photo of a woman posing with a car, truck or van"] },
+    animals: { label: "animals", prompts: [
+      "a photo of a dog, cat or other pet",
+      "a photo of farm animals or livestock"] },
+    property: { label: "houses & property", prompts: [
+      "a photo of a house, cabin or real estate",
+      "a photo of a building or property for rent"] }
+  };
+  // descriptions sent to the service, and which category each belongs to
+  function imagePromptList() {
+    const list = [], owner = [];
+    for (const key of settings.imageCategories || []) {
+      for (const p of (IMAGE_CATEGORIES[key] || {}).prompts || []) {
+        if (!list.includes(p)) { list.push(p); owner.push(key); }
+      }
+    }
+    for (const p of settings.imagePrompts || []) {
+      if (!list.includes(p)) { list.push(p); owner.push("custom"); }
+    }
+    return { list, owner };
+  }
 
   // image filter verdicts for this page: listingId ->
   //   {state: "pending"|"done"|"error", res, url, title, stale}
@@ -257,7 +283,7 @@
       for (const k of Object.keys(changes)) {
         settings[k] = changes[k].newValue ?? DEFAULTS[k];
       }
-      if (changes.imagePrompts || changes.imageFilter) imgVerdicts.clear();
+      if (changes.imagePrompts || changes.imageCategories || changes.imageFilter) imgVerdicts.clear();
       if (changes.debug) syncDebug();
       settingsChanged();
       return;
@@ -540,7 +566,8 @@
 
   function imageVerdict(res) {
     if (res.blockShare != null && res.blockShare >= settings.imageThreshold) {
-      return { hide: true, reason: "image-match" };
+      const owner = imagePromptList().owner[res.prompt];
+      return { hide: true, reason: owner ? "image-match:" + owner : "image-match" };
     }
     if (res.similarity != null && res.similarity >= settings.imageSimilarity) {
       return { hide: true, reason: "image-similar" };
@@ -581,7 +608,7 @@
     };
     const timer = setTimeout(() => finish(null), IMG_TIMEOUT_MS);
     try {
-      chrome.runtime.sendMessage({ type: "imageScore", items, prompts: settings.imagePrompts }, (resp) => {
+      chrome.runtime.sendMessage({ type: "imageScore", items, prompts: imagePromptList().list }, (resp) => {
         finish(chrome.runtime.lastError || !resp || resp.error ? null : resp.results);
       });
     } catch (e) {
@@ -791,6 +818,13 @@
     "geocode-miss": "unknown place", "sponsored": "ad", "ad": "ad",
     "image-match": "photo match", "image-similar": "like one you dismissed"
   };
+  function reasonLabel(reason) {
+    const [base, cat] = (reason || "").split(":");
+    if (base === "image-match" && cat) {
+      return "photo: " + (cat === "custom" ? "your description" : (IMAGE_CATEGORIES[cat] || {}).label || cat);
+    }
+    return REASONS[reason] || "filtered";
+  }
 
   const HIDDEN_SEL = ".mplens-hidden, .mplens-covered, .mplens-ghost";
 
@@ -1080,7 +1114,7 @@
         '<button type="button" class="mplens-show">show</button>';
       cell.prepend(tile);
     }
-    const why = REASONS[reason] || "filtered";
+    const why = reasonLabel(reason);
     const label = tile.querySelector(".mplens-cover-why");
     if (label.textContent !== why) label.textContent = why;
   }
@@ -1438,7 +1472,7 @@
     title.title = it.title;
     const meta = document.createElement("div");
     meta.className = "mplens-hp-meta";
-    meta.textContent = [it.price, REASONS[it.reason] || "filtered"].filter(Boolean).join(" · ");
+    meta.textContent = [it.price, reasonLabel(it.reason)].filter(Boolean).join(" · ");
     text.append(title, meta);
     const actions = document.createElement("div");
     actions.className = "mplens-hp-actions";

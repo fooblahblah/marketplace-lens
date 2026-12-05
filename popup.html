@@ -156,9 +156,15 @@
         <span>Hide listings by their photo</span>
       </label>
       <div id="imageBody">
+        <div class="field">
+          <span>Hide photos of</span>
+          <label class="check"><input type="checkbox" data-image-cat="posing" /><span>Women posing or modelling clothes</span></label>
+          <label class="check"><input type="checkbox" data-image-cat="animals" /><span>Animals and pets</span></label>
+          <label class="check"><input type="checkbox" data-image-cat="property" /><span>Houses and property</span></label>
+        </div>
         <label class="field">
-          <span>Hide photos of <em>(one per line)</em></span>
-          <textarea id="imagePrompts" rows="4"></textarea>
+          <span>Also hide photos of <em>(one description per line)</em></span>
+          <textarea id="imagePrompts" rows="2" placeholder="a photo of baked goods"></textarea>
         </label>
         <div class="row">
           <label class="field half">

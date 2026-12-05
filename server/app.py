@@ -59,6 +59,13 @@ NEUTRAL_PROMPTS = [
     "a photo of a man", "a photo of a family", "a photo of a yard or garden",
 ]
 
+# An everyday subject that means the same as one of your descriptions would
+# compete with it ("a dog or cat" vs "a dog, cat or other pet") and split
+# its share, so it's left out. Text-to-text similarity in SigLIP is compressed
+# (unrelated subjects score 0.6-0.8): measured, real overlaps score 0.85-0.94,
+# merely related ones (a trailer vs a cabin, a man vs a woman) 0.81-0.83.
+NEUTRAL_OVERLAP = 0.85
+
 log = logging.getLogger("mplens")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -326,6 +333,9 @@ async def score(req: ScoreRequest, _: None = Depends(check_token)):
     vecs = await ensure_embeddings(req.items, stats)
     text = e.embed_texts(req.prompts) if req.prompts else None
     neutral = e.embed_texts(req.neutral if req.neutral is not None else NEUTRAL_PROMPTS)
+    if text is not None:
+        keep = (neutral @ text.T).max(axis=1) < NEUTRAL_OVERLAP
+        neutral = neutral[keep] if keep.any() else neutral
     examples = store.example_matrix
 
     results = []

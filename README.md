@@ -71,6 +71,8 @@ Some listings only stand out by their photo. **Image filter** sends each listing
 
 To use it: start the service, then in the popup turn on **Hide listings by their photo**, enter the service address (e.g. `http://192.168.1.50:8000`) and its token, and allow access when Chrome asks. Cards stay invisible until scored (typically well under a second); if the service is unreachable, cards are shown and it's retried 30 seconds later. Each hidden card's scores are in its `data-mplens-img` attribute, for tuning the two thresholds.
 
+Pick what to hide with the **Hide photos of** checkboxes: *women posing or modelling clothes*, *animals and pets*, *houses and property*. Each is a set of descriptions measured on real listings. Add your own under **Also hide photos of** (one per line, e.g. "a photo of baked goods"). **Match at least** sets how sure it must be (0–1). Listings you dismiss with × also count: a listing whose photo is at least **Like a dismissed one** similar to one you dismissed is hidden too, which mainly catches the same listing posted again.
+
 ## No flash of unwanted listings
 
 The content script runs at `document_start` and immediately puts a gate class on the page. While it is up, `content.css` keeps every listing card transparent until the script has checked that card, so cards your filters reject are never painted. A `MutationObserver` checks only the cards Facebook inserts or changes, instead of rescanning the whole page.
