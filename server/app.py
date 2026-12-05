@@ -37,6 +37,9 @@ from pydantic import BaseModel, Field
 from transformers import AutoModel, AutoProcessor
 
 MODEL_ID = os.environ.get("MPLENS_MODEL", "google/siglip2-so400m-patch14-384")
+# Experiment: a second, smaller model run alongside on every new photo and
+# stored separately (table shadow), to compare decisions. Unset = off.
+SHADOW_MODEL_ID = os.environ.get("MPLENS_SHADOW_MODEL", "")
 TOKEN = os.environ.get("MPLENS_TOKEN", "")
 DATA_DIR = os.environ.get("MPLENS_DATA", os.path.join(os.path.dirname(__file__), "data"))
 
@@ -117,7 +120,8 @@ logging.getLogger("httpx").setLevel(logging.WARNING)
 
 # ---------- model ----------
 class Embedder:
-    def __init__(self) -> None:
+    def __init__(self, model_id: str = MODEL_ID) -> None:
+        self.model_id = model_id
         # NVIDIA (CUDA), Apple silicon (MPS, Metal), else CPU
         if torch.cuda.is_available():
             self.device = "cuda"
@@ -127,13 +131,13 @@ class Embedder:
             self.device = "cpu"
         self.dtype = torch.float32 if self.device == "cpu" else torch.float16
         t0 = time.time()
-        self.model = AutoModel.from_pretrained(MODEL_ID, dtype=self.dtype).to(self.device).eval()
-        self.processor = AutoProcessor.from_pretrained(MODEL_ID)
+        self.model = AutoModel.from_pretrained(model_id, dtype=self.dtype).to(self.device).eval()
+        self.processor = AutoProcessor.from_pretrained(model_id)
         self.scale = self.model.logit_scale.detach().exp().item()
         self.bias = self.model.logit_bias.detach().item()
         self.lock = threading.Lock()          # one GPU batch at a time
         self.text_cache: dict[str, np.ndarray] = {}
-        log.info("loaded %s on %s in %.1fs", MODEL_ID, self.device, time.time() - t0)
+        log.info("loaded %s on %s in %.1fs", model_id, self.device, time.time() - t0)
 
     @staticmethod
     def _features(out) -> torch.Tensor:
@@ -198,6 +202,8 @@ class Store:
         self.db.executescript("""
             CREATE TABLE IF NOT EXISTS embeddings (
               id TEXT PRIMARY KEY, model TEXT, vec BLOB, title TEXT, created REAL);
+            CREATE TABLE IF NOT EXISTS shadow (
+              id TEXT, model TEXT, vec BLOB, created REAL, PRIMARY KEY (id, model));
             CREATE TABLE IF NOT EXISTS examples (
               id TEXT PRIMARY KEY, label TEXT, title TEXT, created REAL);
         """)
@@ -290,6 +296,7 @@ state: dict = {}
 async def lifespan(app: FastAPI):
     state["store"] = Store(os.path.join(DATA_DIR, "mplens.db"))
     state["embedder"] = await asyncio.to_thread(Embedder)
+    state["shadow"] = await asyncio.to_thread(Embedder, SHADOW_MODEL_ID) if SHADOW_MODEL_ID else None
     state["client"] = httpx.AsyncClient(
         follow_redirects=True,
         headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) marketplace-lens-server"})
@@ -359,6 +366,15 @@ async def ensure_embeddings(items: list[Item], stats: dict | None = None) -> dic
         for (it, _), v in zip(chunk, vecs):
             store.put(it.id, v, it.title)
             out[it.id] = v
+        if state.get("shadow"):
+            t_s = time.perf_counter()
+            svecs = await asyncio.to_thread(state["shadow"].embed_images, [img for _, img in chunk])
+            with store.lock, store.db:
+                store.db.executemany("INSERT OR REPLACE INTO shadow VALUES (?,?,?,?)",
+                    [(it.id, SHADOW_MODEL_ID, sv.astype(np.float16).tobytes(), time.time())
+                     for (it, _), sv in zip(chunk, svecs)])
+            if stats is not None:
+                stats["shadowMs"] = stats.get("shadowMs", 0) + round((time.perf_counter() - t_s) * 1000)
     if stats is not None:
         stats.update(new=len(todo), fetchMs=round((t1 - t0) * 1000),
                      embedMs=round((time.perf_counter() - t1) * 1000))
