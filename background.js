@@ -126,22 +126,45 @@ async function cachedGeocodePlace(place) {
  * Called from here rather than the content script: an https Facebook page
  * may not call a plain-http address on your network, the extension may (once
  * you grant it that host in the popup). The token stays in storage.local. */
+// Failures carry a code so the page and popup can say what's wrong:
+// no-server, no-access (Chrome hasn't allowed the address), unreachable,
+// slow, token, error.
+class ServiceError extends Error {
+  constructor(code, message) { super(message); this.code = code; }
+}
+
 async function imageRequest(path, body, timeoutMs) {
   const { imageServer } = await chrome.storage.sync.get({ imageServer: "" });
   const { imageToken } = await chrome.storage.local.get({ imageToken: "" });
-  if (!imageServer) throw new Error("no image server set");
-  const r = await fetch(imageServer.replace(/\/+$/, "") + path, {
-    method: body ? "POST" : "GET",
-    headers: { "Content-Type": "application/json", "X-Mplens-Token": imageToken },
-    body: body ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(timeoutMs)
-  });
-  if (!r.ok) throw new Error(r.status === 401 ? "wrong token" : "HTTP " + r.status);
+  if (!imageServer) throw new ServiceError("no-server", "no image service address is set");
+  let url;
+  try { url = new URL(imageServer.replace(/\/+$/, "") + path); }
+  catch (e) { throw new ServiceError("no-server", "the image service address isn't valid"); }
+  // Chrome blocks the request outright without this; say so instead of failing quietly
+  const origin = `${url.protocol}//${url.hostname}/*`;
+  if (!(await chrome.permissions.contains({ origins: [origin] }))) {
+    throw new ServiceError("no-access", `Chrome isn't letting the extension reach ${url.host}`);
+  }
+  let r;
+  try {
+    r = await fetch(url, {
+      method: body ? "POST" : "GET",
+      headers: { "Content-Type": "application/json", "X-Mplens-Token": imageToken },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+  } catch (e) {
+    throw e && e.name === "TimeoutError"
+      ? new ServiceError("slow", `the image service at ${url.host} is too slow to answer`)
+      : new ServiceError("unreachable", `can't reach the image service at ${url.host}`);
+  }
+  if (r.status === 401) throw new ServiceError("token", "the image service rejected the token");
+  if (!r.ok) throw new ServiceError("error", `the image service answered HTTP ${r.status}`);
   return r.json();
 }
 
 function relay(promise, sendResponse) {
-  promise.then(sendResponse, (e) => sendResponse({ error: String((e && e.message) || e) }));
+  promise.then(sendResponse, (e) => sendResponse({ error: String((e && e.message) || e), code: (e && e.code) || "error" }));
   return true;
 }
 

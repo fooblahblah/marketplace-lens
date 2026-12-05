@@ -110,6 +110,7 @@
     try {
       chrome.runtime.sendMessage({ type: "imageLearned" }, (r) => {
         const ok = !chrome.runtime.lastError && r && !r.error && Array.isArray(r.learned);
+        if (r && r.error) setImgProblem({ code: r.code, message: r.error });
         if (ok) {
           const keys = (list) => list.map((c) => c.key + c.prompts.length).join("|");
           const changed = keys(r.learned) !== keys(learnedCats);
@@ -127,6 +128,14 @@
   let imgQueue = new Map();
   let imgTimer = null;
   let imgDownUntil = 0;                 // service unreachable: skip until then
+  // why the image filter isn't working right now ({code, message}), or null.
+  // Shown on the launcher pill and in the hidden list; cleared by a success.
+  let imgProblem = null;
+  function setImgProblem(p) {
+    const changed = JSON.stringify(p) !== JSON.stringify(imgProblem);
+    imgProblem = p;
+    if (changed) scheduleBadge();
+  }
   const IMG_TIMEOUT_MS = 3000;
   const IMG_RETRY_MS = 30 * 1000;
   const IMG_SRC_WAIT_MS = 1500;
@@ -303,7 +312,8 @@
       }
       if (changes.imagePrompts || changes.imageCategories || changes.imageFilter ||
           changes.imageLearn || changes.imageLearnedOff) imgVerdicts.clear();
-      if (changes.imageFilter) fetchLearned();
+      if (changes.imageFilter) { setImgProblem(null); imgDownUntil = 0; fetchLearned(); }
+      if (changes.imageServer) { imgDownUntil = 0; }
       if (changes.debug) syncDebug();
       settingsChanged();
       return;
@@ -610,11 +620,12 @@
 
   function sendImages(items) {
     let settled = false;
-    const finish = (results) => {
+    const finish = (results, problem) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       if (!results) imgDownUntil = Date.now() + IMG_RETRY_MS;
+      setImgProblem(results ? null : problem || { code: "error", message: "the image service didn't answer" });
       const byId = new Map((results || []).map((r) => [r.id, r]));
       for (const it of items) {
         const r = byId.get(it.id);
@@ -627,14 +638,16 @@
       }
       reprocessIds(items.map((it) => it.id));
     };
-    const timer = setTimeout(() => finish(null), IMG_TIMEOUT_MS);
+    const timer = setTimeout(() => finish(null, { code: "slow", message: "the image service is too slow to answer" }), IMG_TIMEOUT_MS);
     try {
       chrome.runtime.sendMessage({ type: "imageScore", items, prompts: imagePromptList().list,
                                    threshold: settings.imageThreshold }, (resp) => {
-        finish(chrome.runtime.lastError || !resp || resp.error ? null : resp.results);
+        if (chrome.runtime.lastError || !resp) finish(null, { code: "error", message: "the extension's background didn't answer" });
+        else if (resp.error) finish(null, { code: resp.code, message: resp.error });
+        else finish(resp.results);
       });
     } catch (e) {
-      finish(null);
+      finish(null, { code: "error", message: "the extension was reloaded: reload this page" });
     }
   }
 
@@ -1380,7 +1393,8 @@
     // what's hidden on this page
     launcherEl.addEventListener("click", (e) => {
       e.stopPropagation();
-      const onCount = e.target.closest(".mplens-count") && hiddenCells().length > 0;
+      const onCount = e.target.closest(".mplens-count") &&
+        (hiddenCells().length > 0 || launcherEl.classList.contains("mplens-warn"));
       const [open, close] = onCount ? [hiddenPanelEl, panelEl] : [panelEl, hiddenPanelEl];
       close.classList.remove("open");
       open.classList.toggle("open");
@@ -1416,6 +1430,11 @@
     launcherEl.classList.toggle("mplens-working", working);
     launcherEl.classList.toggle("mplens-active", settings.enabled && n > 0 && !working);
 
+    const warn = settings.enabled && settings.imageFilter && imgProblem;
+    launcherEl.classList.toggle("mplens-warn", !!warn);
+    launcherEl.title = warn ? `Image filter isn't working: ${imgProblem.message}. ${fixHint(imgProblem.code)}`
+                            : "Marketplace Lens — filters";
+    if (warn) { countEl.textContent = "⚠ image filter off"; return; }
     if (working) { countEl.textContent = "filtering…"; return; }
     if (!settings.showBadge || !settings.enabled) { countEl.textContent = "Filters"; return; }
     const parts = [];
@@ -1455,6 +1474,12 @@
     const head = document.createElement("div");
     head.className = "mplens-hp-head";
     head.textContent = `Hidden on this page (${items.length})`;
+    if (settings.imageFilter && imgProblem) {
+      const w = document.createElement("div");
+      w.className = "mplens-hp-warn";
+      w.textContent = `Image filter isn't working: ${imgProblem.message}. ${fixHint(imgProblem.code)}`;
+      head.append(w);
+    }
     const list = document.createElement("div");
     list.className = "mplens-hp-list";
     for (const it of items) list.appendChild(hiddenRow(it));
@@ -1519,6 +1544,16 @@
     }
     row.append(thumb, text, actions);
     return row;
+  }
+
+  function fixHint(code) {
+    return {
+      "no-access": "Open the extension popup → Image filter → Test, and allow access.",
+      "no-server": "Set the image service address in the extension popup.",
+      "token": "Check the token in the extension popup.",
+      "unreachable": "Is the image service running? Listings are shown unfiltered until it's back.",
+      "slow": "Listings are shown unfiltered until it answers in time."
+    }[code] || "Listings are shown unfiltered meanwhile.";
   }
 
   function button(label, tip, onClick) {

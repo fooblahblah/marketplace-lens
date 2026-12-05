@@ -320,3 +320,8 @@ html .mplens-ghost.mplens-filler {
 }
 html .mplens-ghost.mplens-filler > * { visibility: hidden !important; }
 @media (prefers-reduced-motion: reduce) { html .mplens-ghost.mplens-filler { animation: none; } }
+
+/* image filter not working: the pill warns, the hidden list explains */
+#mplens-launcher.mplens-warn { color: #f5b7b1; border-color: #c0392b; box-shadow: 0 4px 16px rgba(0,0,0,.32), 0 0 0 3px rgba(192,57,43,.18); }
+#mplens-launcher.mplens-warn .mplens-mark { color: #e57367; }
+.mplens-hp-warn { margin-top: 8px; font-weight: 500; font-size: 12px; line-height: 1.35; color: #f5b7b1; }

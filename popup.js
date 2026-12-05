@@ -184,6 +184,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // ---- image filter ----
   refreshLearned();
+  quietImageCheck();
   $("imageLearn").addEventListener("change", () => setTimeout(refreshLearned, 400));
   chrome.storage.local.get({ imageToken: "" }, ({ imageToken }) => ($("imageToken").value = imageToken));
   $("imageToken").addEventListener("input", () => {
@@ -330,13 +331,34 @@ async function grantServerAccess() {
   return ok;
 }
 
+const SERVICE_HINTS = {
+  "no-access": "click Test to allow access",
+  "no-server": "enter the address above",
+  "token": "check the token below",
+  "unreachable": "is it running?",
+  "slow": "it may be busy"
+};
+
+// On opening the popup: if the filter is on, say whether the service works,
+// without asking Chrome for anything (that needs a click on Test)
+function quietImageCheck() {
+  chrome.storage.sync.get({ imageFilter: false, imageServer: "" }, (s) => {
+    if (!s.imageFilter || !s.imageServer) return;
+    chrome.runtime.sendMessage({ type: "imageHealth" }, (r) => {
+      if (chrome.runtime.lastError || !r) return;
+      if (r.error) setImageStatus(`⚠ not working: ${r.error}` + (SERVICE_HINTS[r.code] ? ` (${SERVICE_HINTS[r.code]})` : ""), "err");
+      else setImageStatus(`✓ ${r.device} · ${r.cached} photos cached · ${r.usableExamples} dismissed examples`, "ok");
+    });
+  });
+}
+
 function testImageService() {
   setImageStatus("contacting the image service…");
   // give the debounced saves (address, token) a moment to land
   setTimeout(() => {
     chrome.runtime.sendMessage({ type: "imageHealth" }, (r) => {
       if (chrome.runtime.lastError || !r) setImageStatus("no answer from the extension", "err");
-      else if (r.error) setImageStatus("can't use the service: " + r.error, "err");
+      else if (r.error) setImageStatus("can't use the service: " + r.error + (SERVICE_HINTS[r.code] ? ` (${SERVICE_HINTS[r.code]})` : ""), "err");
       else setImageStatus(`✓ ${r.device} · ${r.cached} photos cached · ${r.usableExamples} dismissed examples`, "ok");
     });
   }, 400);
