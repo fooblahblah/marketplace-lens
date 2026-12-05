@@ -284,3 +284,39 @@ html:not(.mplens-dismiss-on) .mplens-x { display: none !important; }
 }
 .mplens-revealed > .mplens-x-wrap .mplens-rehide:hover { background: #2a2620; }
 html:not(.mplens-dismiss-on) .mplens-revealed > .mplens-x-wrap .mplens-rehide { left: 8px; }
+
+/* "Close the gaps": a hidden listing keeps its box but is invisible; the
+ * visible ones are translated into the free slots (see compact()) */
+.mplens-ghost { visibility: hidden !important; pointer-events: none !important; }
+
+/* Loading indicator: a card that's still being checked (an image being
+ * scored, a city being looked up, text not rendered yet) shows a shimmering
+ * placeholder in its slot instead of a blank, then fades in. */
+html.mplens-gate .mplens-row > :has(a[href*="/marketplace/item/"][data-mplens="pending"]) {
+  background-image: linear-gradient(100deg,
+    rgba(128, 128, 128, 0.10) 20%, rgba(128, 128, 128, 0.22) 50%, rgba(128, 128, 128, 0.10) 80%);
+  background-size: 300% 100%;
+  background-clip: content-box;
+  border-radius: 8px;
+  animation: mplens-shimmer 1.3s linear infinite;
+}
+@keyframes mplens-shimmer { from { background-position: 100% 0; } to { background-position: -50% 0; } }
+/* fade in only: the transition sits on the "show" state, so hiding is instant */
+html.mplens-gate .mplens-row a[href*="/marketplace/item/"][data-mplens="show"] { transition: opacity 0.15s ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  html.mplens-gate .mplens-row > :has(a[href*="/marketplace/item/"][data-mplens="pending"]) { animation: none; }
+}
+
+/* Close the gaps: hidden cards moved into the empty slots at the end of the
+ * feed, drawn as loading placeholders until Facebook loads more */
+html .mplens-ghost.mplens-filler {
+  visibility: visible !important;
+  background-image: linear-gradient(100deg,
+    rgba(128, 128, 128, 0.08) 20%, rgba(128, 128, 128, 0.18) 50%, rgba(128, 128, 128, 0.08) 80%);
+  background-size: 300% 100%;
+  background-clip: content-box;
+  border-radius: 8px;
+  animation: mplens-shimmer 1.6s linear infinite;
+}
+html .mplens-ghost.mplens-filler > * { visibility: hidden !important; }
+@media (prefers-reduced-motion: reduce) { html .mplens-ghost.mplens-filler { animation: none; } }

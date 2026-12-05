@@ -39,7 +39,8 @@
     tidyGrid: true,        // collapse layout gaps left by hidden cards
     showDismiss: true,     // × button on each card
     hideSponsored: true,   // hide cards labelled "Sponsored"
-    hideStyle: "cover"     // "cover": tile over the card, keeps the grid; "remove"
+    hideStyle: "compact",  // "compact": close the gaps; "cover": tile over it; "remove"
+    debug: false           // timing log, debug report, page probe (page-hooks.js)
   };
 
   // settings that decide whether a card is hidden; changing any of them (or
@@ -75,9 +76,11 @@
   root.classList.add("mplens-gate");
 
   /* ---------- optional timing log ----------
-   * In the page's DevTools console: localStorage.mplensDebug = "1", then
-   * reload. Logs "[mplens] …" lines with timings (ms since navigation start). */
-  const DEBUG = (() => { try { return localStorage.getItem("mplensDebug") === "1"; } catch (e) { return false; } })();
+   * Popup → Display → Debug mode: logs "[mplens] …" lines with timings (ms
+   * since navigation start), saves a debug report to storage.local every 20 s
+   * and turns on the page probe (page-hooks.js). */
+  // Debug mode is the popup's "Debug mode" setting (applied once settings load)
+  let DEBUG = false;
   const perf = {
     ready: null, firstCardInDom: null, firstCardShown: null,
     callbacks: 0, records: 0, callbackMs: 0, slowestCallbackMs: 0,
@@ -91,12 +94,37 @@
       .map(([k, v]) => [k, typeof v === "number" ? Math.round(v) : v]));
     console.log(`[mplens] ${label} ` + JSON.stringify({ ...round(perf), paint }));
   }
-  if (DEBUG) {
-    console.log("[mplens] debug timing on; content script started at " + now() + "ms");
-    window.addEventListener("load", () => {
-      setTimeout(() => perfReport("3s after load"), 3000);
-      setTimeout(() => { perfReport("10s after load"); saveStructureReport(); }, 10000);
-    });
+  let debugTimers = null;
+  function startDebug() {
+    DEBUG = true;
+    if (debugTimers) return;
+    console.log("[mplens] debug on; content script started at " + now() + "ms");
+    const begin = () => {
+      debugTimers = [
+        setTimeout(() => perfReport("3s after load"), 3000),
+        setTimeout(() => { perfReport("10s after load"); saveStructureReport(); }, 10000),
+        // keep the report current while you scroll
+        setInterval(saveStructureReport, 20000)
+      ];
+    };
+    debugTimers = [];
+    if (document.readyState === "complete") begin();
+    else window.addEventListener("load", begin, { once: true });
+  }
+  function stopDebug() {
+    DEBUG = false;
+    (debugTimers || []).forEach((t) => { clearTimeout(t); clearInterval(t); });
+    debugTimers = null;
+  }
+  // apply the popup setting; page-hooks.js (page context) starts recording on cue
+  function syncDebug() {
+    try { localStorage.removeItem("mplensDebug"); } catch (e) {}   // old mechanism
+    if (settings.debug) {
+      startDebug();
+      document.dispatchEvent(new CustomEvent("mplens-probe-on"));
+    } else {
+      stopDebug();
+    }
   }
 
   const SHOW = { hide: false };
@@ -208,6 +236,7 @@
       for (const k of Object.keys(changes)) {
         settings[k] = changes[k].newValue ?? DEFAULTS[k];
       }
+      if (changes.debug) syncDebug();
       settingsChanged();
       return;
     }
@@ -349,7 +378,7 @@
   function renderedText(el, hiddenBox) {
     // covered cards hide their content with visibility:hidden, which innerText
     // also skips, so the cover is lifted for the read too
-    const lifted = ["mplens-hidden", "mplens-covered"].filter((c) => hiddenBox.classList.contains(c));
+    const lifted = ["mplens-hidden", "mplens-covered", "mplens-ghost"].filter((c) => hiddenBox.classList.contains(c));
     lifted.forEach((c) => hiddenBox.classList.remove(c));
     const text = el.checkVisibility() ? (el.innerText || "") : null;
     lifted.forEach((c) => hiddenBox.classList.add(c));
@@ -373,7 +402,7 @@
     }
     if (cards.length) processAnchors(cards);
     tiles.forEach(checkTile);
-    if (tiles.length) scheduleBadge();
+    if (tiles.length) { compactIfDirty(); scheduleBadge(); }
   });
 
   function toNumber(str) {
@@ -575,6 +604,7 @@
       if (!c.fallback && c.cell.parentElement) rows.add(c.cell.parentElement);
     }
     rows.forEach(checkRow);
+    compactIfDirty();
     scheduleBadge();
     if (DEBUG) {
       perf.cardsProcessed += work.length;
@@ -588,7 +618,10 @@
 
   function applyDecision(anchor, c, r) {
     const state = r.pending ? "pending" : r.hide ? "hide" : "show";
-    if (anchor.dataset.mplens !== state) anchor.dataset.mplens = state;
+    if (anchor.dataset.mplens !== state) {
+      anchor.dataset.mplens = state;
+      markDirty("card checked");
+    }
     // why it's hidden, for debugging (Elements panel / debug report)
     if (r.hide && r.reason) anchor.dataset.mplensWhy = r.reason;
     else if (anchor.dataset.mplensWhy) delete anchor.dataset.mplensWhy;
@@ -616,16 +649,263 @@
     "image-match": "photo match", "image-similar": "like one you dismissed"
   };
 
+  const HIDDEN_SEL = ".mplens-hidden, .mplens-covered, .mplens-ghost";
+
   function setHidden(cell, hide, reason, fallback) {
-    // a fallback cell is the link itself: nothing to lay a tile over
-    const cover = hide && settings.hideStyle === "cover" && !fallback;
-    cell.classList.toggle("mplens-hidden", hide && !cover);
+    // a fallback cell is the link itself: it can only be removed
+    const style = fallback ? "remove" : settings.hideStyle;
+    const ghost = hide && style === "compact";
+    const cover = hide && style === "cover";
+    const remove = hide && !ghost && !cover;
+    if (cell.classList.contains("mplens-ghost") !== ghost ||
+        cell.classList.contains("mplens-hidden") !== remove) markDirty("hidden changed");
+    cell.classList.toggle("mplens-ghost", ghost);
+    cell.classList.toggle("mplens-hidden", remove);
     cell.classList.toggle("mplens-covered", cover);
     if (cover) ensureCover(cell, reason);
-    if (hide && !cover && settings.tidyGrid && !fallback && cell.parentElement) {
+    if (remove && settings.tidyGrid && !fallback && cell.parentElement) {
       cell.parentElement.classList.add("mplens-grid");
     }
   }
+
+  /* ---------- closing the gaps ----------
+   * Facebook's feed is separate row containers that Facebook measures and
+   * sizes itself, so the layout must not change: hiding a card from a row
+   * would leave a gap at the row's end, and reflowing rows breaks the feed.
+   * Instead a hidden card stays in place, invisible (visibility: hidden, so
+   * every box keeps its size), and the visible cards are moved, visually
+   * only, into the slots in reading order with the CSS `translate`
+   * property. Layout boxes never change, so Facebook sees its own grid;
+   * any empty slots end up at the end of the loaded feed. */
+  let compactDirty = false;
+  let compactInfo = null;                    // what the last pass did (debug report)
+  const shifted = new Set();                 // elements we've set a translate on
+  // A card that's showing keeps its slot: only cards still being checked,
+  // or just shown, are placed, into the free slots. Everything is re-packed
+  // only after something you do (dismiss, show, hide again, settings).
+  const placed = new Map();                  // shown card cell -> slot cell
+  let repackNext = false;
+  const dirtyWhy = new Set();
+  const jumpLog = [];                        // debug: shown cards that moved
+  let lastRows = new Set();
+  let rowsRemoved = 0;
+
+  function markDirty(why) { compactDirty = true; dirtyWhy.add(why); }
+  function requestRepack(why) { repackNext = true; markDirty(why); }
+
+  function isShown(cell) {
+    const a = cell.matches(ITEM_SEL) ? cell : cell.querySelector(ITEM_SEL);
+    if (a) return a.dataset.mplens === "show";
+    return cell.dataset.mplensTile === "ok" || cell.dataset.mplensTile === "card";
+  }
+
+  function compactIfDirty() {
+    if (!compactDirty) return;
+    compactDirty = false;
+    const why = [...dirtyWhy].join(", ");
+    dirtyWhy.clear();
+    try { compact(why); } catch (e) { clearShifts(); }
+  }
+
+  function clearShifts() {
+    const before = new Map();
+    for (const el of shifted) {
+      before.set(el, el.style.getPropertyValue("translate"));
+      el.style.removeProperty("translate");
+      el.style.removeProperty("scale");             // placeholders only
+      el.style.removeProperty("transform-origin");
+    }
+    shifted.clear();
+    return before;
+  }
+
+  function slotCells(row) {
+    const out = [];
+    for (const k of row.children) {
+      if (k.tagName === "STYLE" || k.tagName === "SCRIPT") continue;
+      if (k.dataset.mplensTile === "empty") continue;     // Facebook's spacers
+      if (k.classList.contains("mplens-hidden")) continue; // removed: no box
+      out.push(k);
+    }
+    return out;
+  }
+
+  function compact(why) {
+    const before = clearShifts();
+    document.querySelectorAll(".mplens-filler").forEach((el) => el.classList.remove("mplens-filler"));
+    compactInfo = { why, groups: [], breaks: [], rowsRemoved };
+    for (const [k, v] of placed) if (!k.isConnected || !v.isConnected) placed.delete(k);
+    if (repackNext) { placed.clear(); repackNext = false; }
+    if (!settings.enabled || settings.hideStyle !== "compact") return;
+    const rows = [...document.querySelectorAll(".mplens-row")].filter((r) => r.isConnected);
+    // does Facebook remove rows as you scroll? (debug report)
+    for (const r of lastRows) if (!r.isConnected) rowsRemoved++;
+    lastRows = new Set(rows);
+    compactInfo.rowsRemoved = rowsRemoved;
+    if (!rows.length) return;
+
+    // reads: natural positions (no translates applied right now)
+    const sx = scrollX, sy = scrollY;
+    const info = rows.map((row) => {
+      const cells = slotCells(row).map((el) => {
+        const r = el.getBoundingClientRect();
+        return { el, x: r.left + sx, y: r.top + sy, w: r.width, h: r.height,
+                 ghost: el.classList.contains("mplens-ghost") };
+      }).filter((c) => c.w > 0 && c.h > 0);
+      return { row, cells };
+    }).filter((r) => r.cells.length);
+
+    // rows join a group when their cards are the same size, they line up,
+    // and nothing visible sits between them (e.g. a section heading)
+    const groups = [];
+    let group = null;
+    for (const r of info) {
+      const ref = group && group[group.length - 1];
+      const why = !ref ? "first"
+        : Math.abs(r.cells[0].w - ref.cells[0].w) > 2 ? "different card width"
+        : Math.abs(r.cells[0].x - ref.cells[0].x) > 2 ? "different left edge"
+        : blockerBetween(ref.row, r.row);
+      if (why) {
+        if (ref) compactInfo.breaks.push(why);
+        group = [r];
+        groups.push(group);
+      } else {
+        group.push(r);
+      }
+    }
+
+    // writes
+    const draw = (el, dx, dy) => {
+      dx = Math.round(dx); dy = Math.round(dy);
+      const value = dx || dy ? `${dx}px ${dy}px` : "";
+      if (value) { el.style.setProperty("translate", value); shifted.add(el); }
+      return value;
+    };
+    groups.forEach((g, gi) => {
+      const slots = g.flatMap((r) => r.cells);
+      const bySlot = new Map(slots.map((s) => [s.el, s]));
+      const cards = slots.filter((c) => !c.ghost);
+      const taken = new Set();
+      // shown cards keep their slot
+      for (const c of cards) {
+        const s = placed.get(c.el);
+        if (s && bySlot.has(s) && !taken.has(s) && isShown(c.el)) taken.add(s);
+        else placed.delete(c.el);
+      }
+      // the rest (cards still being checked, or just shown) fill the free
+      // slots in reading order, so a batch never leaves holes; only
+      // placeholders shift, never a card you're looking at
+      let next = 0;
+      const nextFree = () => {
+        while (next < slots.length && taken.has(slots[next].el)) next++;
+        return slots[next++].el;
+      };
+      let moved = 0, jumped = 0;
+      for (const c of cards) {
+        let s = placed.get(c.el);
+        if (!s) {
+          s = nextFree();
+          taken.add(s);
+          if (isShown(c.el)) placed.set(c.el, s);
+        }
+        const slot = bySlot.get(s);
+        const value = draw(c.el, slot.x - c.x, slot.y - c.y);
+        if (value) moved++;
+        // debug: a shown card drawn somewhere new is a visible jump
+        const prev = before.get(c.el) || "";
+        const xy = (v) => { const [a = 0, b = 0] = (v || "").split(" ").map(parseFloat); return `${a},${b}`; };
+        if (DEBUG && isShown(c.el) && xy(prev) !== xy(value) && before.size) {
+          jumped++;
+          if (jumpLog.length < 200) {
+            jumpLog.push({ t: now(), why, from: prev || "0", to: value || "0",
+                           title: (c.el.querySelector(ITEM_SEL)?.__mplens?.title || "").slice(0, 40) });
+          }
+        }
+      }
+      const info = { rows: g.length, slots: slots.length, hidden: slots.length - cards.length, moved, jumped };
+      // The empty slots after the last card are the band Facebook hasn't
+      // filled yet. Each one belongs to a hidden card, so those cards are
+      // moved there and drawn as loading placeholders (their content stays
+      // hidden) instead of leaving black space.
+      if (gi === groups.length - 1) {
+        let lastTaken = -1;
+        slots.forEach((s, i) => { if (taken.has(s.el)) lastTaken = i; });
+        const trailing = slots.slice(lastTaken + 1);
+        const ghosts = slots.filter((c) => c.ghost);
+        trailing.forEach((slot, i) => {
+          const ghost = ghosts[i];
+          if (!ghost) return;
+          draw(ghost.el, slot.x - ghost.x, slot.y - ghost.y);
+          ghost.el.classList.add("mplens-filler");
+          // the hidden card may be a different size from the slot: scale it,
+          // visually only, so placeholders line up with the cards around them
+          const sx = slot.w / ghost.w, sy = slot.h / ghost.h;
+          if (Math.abs(sx - 1) > 0.01 || Math.abs(sy - 1) > 0.01) {
+            ghost.el.style.setProperty("transform-origin", "0 0");
+            ghost.el.style.setProperty("scale", `${sx.toFixed(4)} ${sy.toFixed(4)}`);
+            shifted.add(ghost.el);
+          }
+        });
+        info.fillers = Math.min(trailing.length, ghosts.length);
+      }
+      if (gi === groups.length - 1) info.tail = moveLoadMarker(slots, taken, draw);
+      compactInfo.groups.push(info);
+    });
+  }
+
+  // Packing visible cards upward collects every hidden card's space at the
+  // end of the feed. Facebook loads the next batch when its load-more marker
+  // (tagged by page-hooks.js) comes within 1000px of the screen, so with many
+  // listings hidden the marker sits below a band of empty slots and loading
+  // stalls until you scroll through it. The marker is drawn right below the
+  // last visible card instead: the browser checks visibility where an
+  // element is drawn, so Facebook keeps loading while you're near the real end.
+  function moveLoadMarker(slots, taken, draw) {
+    const used = slots.filter((s) => taken.has(s.el));
+    const end = used.length ? Math.max(...used.map((s) => s.y + s.h)) : 0;
+    const markers = [...document.querySelectorAll("[data-mplens-sentinel]")].filter((m) => m.isConnected);
+    for (const m of markers) {
+      const r = m.getBoundingClientRect();
+      const y = r.top + scrollY;
+      if (end && y > end) draw(m, 0, end - y);
+    }
+    return { end: Math.round(end), markers: markers.length };
+  }
+
+  function lca(a, b) {
+    for (let n = a.parentElement; n; n = n.parentElement) if (n.contains(b)) return n;
+    return null;
+  }
+
+  function takesSpace(el) {
+    if (el.tagName === "STYLE" || el.tagName === "SCRIPT" || el.tagName === "TEMPLATE") return false;
+    if (getComputedStyle(el).display === "contents") return [...el.children].some(takesSpace);
+    const r = el.getBoundingClientRect();
+    return r.width > 1 && r.height > 1;
+  }
+
+  // null if nothing visible sits between rows a and b (a first), else why
+  function blockerBetween(a, b) {
+    const top = lca(a, b);
+    if (!top) return "no common container";
+    for (let n = a; ; n = n.parentElement) {
+      for (let s = n.nextElementSibling; s && !s.contains(b); s = s.nextElementSibling) {
+        if (takesSpace(s)) return "something visible between rows";
+      }
+      if (n.parentElement === top) break;
+    }
+    for (let n = b; n.parentElement !== top; n = n.parentElement) {
+      for (let s = n.previousElementSibling; s; s = s.previousElementSibling) {
+        if (takesSpace(s)) return "something visible between rows";
+      }
+    }
+    return null;
+  }
+
+  // rows that change size (images loading, window resizing, Facebook
+  // re-laying out) move the slots
+  const rowWatch = new ResizeObserver(() => { markDirty("row resized"); compactIfDirty(); });
+  window.addEventListener("resize", () => { requestRepack("window resized"); compactIfDirty(); });
 
   function ensureCover(cell, reason) {
     let tile = cell.querySelector(":scope > .mplens-cover");
@@ -648,8 +928,9 @@
   }
 
   function revealFrom(btn, cellArg) {
-    const cell = cellArg || btn.closest(".mplens-covered");
+    const cell = cellArg || btn.closest(".mplens-covered") || btn.closest(".mplens-ghost");
     if (!cell) return;
+    requestRepack("show");
     const anchor = cell.matches(ITEM_SEL) ? cell : cell.querySelector(ITEM_SEL);
     const id = anchor && listingId(anchor);
     if (id) {
@@ -658,6 +939,7 @@
     } else {                                      // an ad tile
       cell.dataset.mplensRevealed = "1";
       checkTile(cell);
+      compactIfDirty();
       scheduleBadge();
     }
   }
@@ -668,6 +950,10 @@
    * cards in; every other child of it gets checked here. Until a tile has been
    * checked, content.css keeps it transparent, like an unchecked card. */
   function checkRow(row) {
+    if (!row.classList.contains("mplens-row")) {
+      rowWatch.observe(row);
+      markDirty("new row");
+    }
     row.classList.add("mplens-row");
     for (const child of row.children) {
       if (hasCard(child)) {
@@ -720,6 +1006,8 @@
     document.querySelectorAll(".mplens-row > [data-mplens-tile]").forEach((t) => {
       if (t.dataset.mplensTile !== "card") checkTile(t);
     });
+    requestRepack("settings or full pass");  // settings may have changed the style
+    compactIfDirty();
   }
 
   /* ---------- manual dismissal ---------- */
@@ -759,6 +1047,7 @@
   function rehideFrom(btn) {
     const cell = btn.closest(".mplens-revealed");
     if (!cell) return;
+    requestRepack("hide again");
     const anchor = cell.matches(ITEM_SEL) ? cell : cell.querySelector(ITEM_SEL);
     const id = anchor && listingId(anchor);
     if (id) {
@@ -767,6 +1056,7 @@
     } else {                                      // an ad tile
       delete cell.dataset.mplensRevealed;
       checkTile(cell);
+      compactIfDirty();
       scheduleBadge();
     }
   }
@@ -794,6 +1084,7 @@
   }
 
   function dismissFrom(btn) {
+    requestRepack("dismiss");
     const cell = btn.closest(".mplens-cell");
     if (!cell) return;
     const anchor = cell.matches(ITEM_SEL) ? cell : cell.querySelector(ITEM_SEL);
@@ -896,7 +1187,7 @@
     ensureUI();
     if (!launcherEl) return;
     if (hiddenPanelEl.classList.contains("open")) renderHiddenPanel();
-    const n = settings.enabled ? document.querySelectorAll(".mplens-hidden, .mplens-covered").length : 0;
+    const n = settings.enabled ? document.querySelectorAll(HIDDEN_SEL).length : 0;
     const working =
       settings.enabled && settings.radiusEnabled && !!center && pending.size > 0;
     launcherEl.classList.toggle("mplens-working", working);
@@ -913,7 +1204,7 @@
 
   /* ---------- "n hidden" list ---------- */
   function hiddenCells() {
-    return [...document.querySelectorAll(".mplens-hidden, .mplens-covered")];
+    return [...document.querySelectorAll(HIDDEN_SEL)];
   }
 
   function describeHidden(cell) {
@@ -999,6 +1290,7 @@
         const entry = { t: Date.now(), title: it.title };
         if (dismissed[it.id]) setDismissed(it.id, null);
         setAllowed(it.id, entry);
+        requestRepack("always show");
         processAnchors(document.querySelectorAll(`a[href*="/marketplace/item/${it.id}"]`));
       }));
     }
@@ -1067,7 +1359,7 @@
       if (tile && !hasCard(tile)) tiles.add(tile);
     }
     if (batch.size) processAnchors(batch);
-    if (tiles.size) { tiles.forEach(checkTile); scheduleBadge(); }
+    if (tiles.size) { tiles.forEach(checkTile); compactIfDirty(); scheduleBadge(); }
   }
 
   observer.observe(root, {
@@ -1081,6 +1373,15 @@
   /* ---------- debug: page-structure report ----------
    * Saved to chrome.storage.local "debugReport" in debug mode, to work out
    * how Facebook lays out the grid and what its ad tiles look like. */
+  // the page-context probe (page-hooks.js) answers this event synchronously
+  function readProbe() {
+    try {
+      document.dispatchEvent(new CustomEvent("mplens-probe-request"));
+      const raw = document.documentElement.dataset.mplensProbe;
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) { return null; }
+  }
+
   function saveStructureReport() {
     try {
       const grids = new Map();                     // grid container -> Set(cells)
@@ -1122,6 +1423,10 @@
                     hideUnknownLocation: settings.hideUnknownLocation, radiusEnabled: settings.radiusEnabled },
         perf: { ...perf, paint: performance.getEntriesByType("paint").map((e) => [e.name, Math.round(e.startTime)]) },
         gridCount: grids.size,
+        compact: compactInfo,
+        probe: readProbe(),
+        jumps: jumpLog.slice(-60),
+        rowsInDom: document.querySelectorAll(".mplens-row").length,
         grids: [],
         ancestors: [],
         nonListingTiles: [],
@@ -1212,6 +1517,7 @@
       return;
     }
     ready = true;
+    syncDebug();
     if (DEBUG) perf.ready = now();
     syncRootClasses();
     reconcileUrl();

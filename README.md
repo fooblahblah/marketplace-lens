@@ -46,7 +46,8 @@ So: FB does the coarse server-side narrowing it's good at; we do the strict enfo
 - **Sort newest first** / **Local pickup only** — server-side, via FB's own params (also search/category pages).
 - **Keywords → Must include / Exclude** — matched against the whole card text.
 - **Price Min / Max** — pushed to FB server-side *and* enforced locally as a backstop.
-- **Display → Hidden listings** — **Cover with a tile** (default) keeps a hidden listing's slot and lays a plain tile over it naming the reason, with a **show** link; Facebook's grid stays intact. **Remove** takes the listing out entirely, which leaves gaps at the ends of rows: Facebook's feed is made of separate row containers that can't be reflowed.
+- **Display → Hidden listings** — **Close the gaps** (default): hidden listings disappear and the rest close up, with no gaps and without touching Facebook's own layout (cards are moved visually; Facebook keeps loading more as you near the end). **Cover with a tile** keeps a hidden listing's slot and lays a plain tile over it naming the reason, with a **show** link. **Remove** takes the listing out entirely, which leaves gaps at the ends of rows: Facebook's feed is made of separate row containers that can't be reflowed.
+- **Display → Debug mode** — logs timings to the console and saves a diagnostic report in the extension's local storage every 20 seconds. Off by default.
 - **The "n hidden" count** on the launcher pill opens a list of what's hidden on the page, with thumbnails, price and reason. **Show** reveals a listing until you reload; **Always** never hides it again (it also undoes a dismissal). Clear the always-shown list in the popup.
 - **Display → Tidy layout** — collapses the gaps left behind when cards are hidden (helps most on the masonry home feed). Best-effort layout override; toggle off if any page looks wrong.
 - **Display → Badge** — bottom-right counter showing hidden count, radius, and recency window when active.

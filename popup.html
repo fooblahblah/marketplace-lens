@@ -154,7 +154,8 @@
       <label class="field">
         <span>Hidden listings</span>
         <select id="hideStyle">
-          <option value="cover">Cover with a tile (keeps the grid)</option>
+          <option value="compact">Close the gaps (recommended)</option>
+          <option value="cover">Cover with a tile</option>
           <option value="remove">Remove (leaves gaps in rows)</option>
         </select>
       </label>
@@ -165,6 +166,10 @@
       <label class="check">
         <input type="checkbox" id="showBadge" />
         <span>Show "n hidden" badge on the page</span>
+      </label>
+      <label class="check">
+        <input type="checkbox" id="debug" />
+        <span>Debug mode <em>(timings and diagnostic reports, kept in this browser)</em></span>
       </label>
     </section>
   </main>

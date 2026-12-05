@@ -20,7 +20,8 @@ const DEFAULTS = {
   tidyGrid: true,
   showDismiss: true,
   hideSponsored: true,
-  hideStyle: "cover"
+  hideStyle: "compact",
+  debug: false
 };
 
 const LIST_FIELDS = [
@@ -30,7 +31,7 @@ const LIST_FIELDS = [
   "keywordsInclude"
 ];
 const BOOL_FIELDS = [
-  "enabled", "hideUnknownLocation", "hideShipped", "showBadge",
+  "enabled", "hideUnknownLocation", "hideShipped", "showBadge", "debug",
   "radiusEnabled", "sortNewest", "localPickupOnly", "steerFb", "tidyGrid",
   "showDismiss", "hideSponsored"
 ];
