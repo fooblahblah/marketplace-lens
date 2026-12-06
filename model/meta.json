@@ -1,0 +1,310 @@
+{
+ "imageModel": "onnx-community/siglip2-base-patch16-224-ONNX",
+ "bigModel": "google/siglip2-so400m-patch14-384",
+ "smallDim": 768,
+ "dim": 1152,
+ "scale": 109.875,
+ "bias": -15.9296875,
+ "neutral": [
+  "a photo of a car",
+  "a photo of a pickup truck",
+  "a photo of an suv or jeep",
+  "a photo of a motorcycle or dirt bike",
+  "a photo of a bicycle",
+  "a photo of furniture",
+  "a photo of a house or apartment interior",
+  "a photo of tools",
+  "a photo of electronics",
+  "a photo of a vehicle part",
+  "a photo of sports equipment",
+  "a photo of a dog or cat",
+  "a photo of clothing on a hanger or laid flat",
+  "a photo of shoes",
+  "a photo of a trailer or camper",
+  "a photo of a boat",
+  "a photo of toys",
+  "a photo of appliances",
+  "a photo of a backpack or bag",
+  "a screenshot with text",
+  "a product advertisement",
+  "a photo of a man",
+  "a photo of a family",
+  "a photo of a yard or garden"
+ ],
+ "neutralOverlap": 0.9,
+ "interestOverlap": 0.85,
+ "subjects": [
+  [
+   "animals",
+   [
+    "a dog",
+    "puppies",
+    "a cat or kittens",
+    "a horse",
+    "chickens or farm birds",
+    "pigs",
+    "goats or sheep",
+    "cattle",
+    "a pet bird",
+    "a fish tank",
+    "a reptile"
+   ]
+  ],
+  [
+   "houses & property",
+   [
+    "a house exterior",
+    "a cabin",
+    "an apartment or room interior",
+    "a plot of land",
+    "a shed or tiny house",
+    "a garage or storage building",
+    "an office or retail space"
+   ]
+  ],
+  [
+   "food",
+   [
+    "food",
+    "baked goods"
+   ]
+  ],
+  [
+   "clothing",
+   [
+    "a woman wearing clothes",
+    "a man wearing clothes",
+    "clothing laid flat",
+    "a dress",
+    "shoes",
+    "jewelry",
+    "a handbag",
+    "a costume"
+   ]
+  ],
+  [
+   "people",
+   [
+    "a selfie of a person",
+    "a couple",
+    "a person getting a massage"
+   ]
+  ],
+  [
+   "services",
+   [
+    "a car being cleaned",
+    "a flyer or advertisement",
+    "a screenshot of text",
+    "event tickets"
+   ]
+  ],
+  [
+   "vehicles",
+   [
+    "a car",
+    "a pickup truck",
+    "a van",
+    "an suv",
+    "a motorcycle",
+    "a dirt bike",
+    "an atv or utv",
+    "a trailer",
+    "a camper or rv",
+    "a boat"
+   ]
+  ],
+  [
+   "bicycles",
+   [
+    "an electric bike",
+    "a mountain bike",
+    "a road bike",
+    "bicycle parts"
+   ]
+  ],
+  [
+   "parts",
+   [
+    "motorcycle parts",
+    "car parts",
+    "tires and wheels",
+    "a helmet",
+    "riding gear"
+   ]
+  ],
+  [
+   null,
+   [
+    "a couch",
+    "a table",
+    "a bed or mattress",
+    "a chair",
+    "kitchen appliances",
+    "a washer or dryer",
+    "home decor",
+    "holiday decorations",
+    "plants",
+    "a wood slab or lumber",
+    "a hot tub or sauna"
+   ]
+  ],
+  [
+   null,
+   [
+    "a television",
+    "a phone",
+    "a computer",
+    "video games"
+   ]
+  ],
+  [
+   "tools",
+   [
+    "power tools",
+    "hand tools",
+    "a generator"
+   ]
+  ],
+  [
+   null,
+   [
+    "toys",
+    "baby gear",
+    "gym equipment",
+    "hunting gear",
+    "camping gear",
+    "skis or snowboard",
+    "a guitar or instrument",
+    "a painting or art",
+    "collectibles",
+    "books",
+    "a kayak or canoe"
+   ]
+  ]
+ ],
+ "learnMinDismissed": 3,
+ "learnMinShare": 0.33,
+ "texts": [
+  "a photo of a car",
+  "a photo of a pickup truck",
+  "a photo of an suv or jeep",
+  "a photo of a motorcycle or dirt bike",
+  "a photo of a bicycle",
+  "a photo of furniture",
+  "a photo of a house or apartment interior",
+  "a photo of tools",
+  "a photo of electronics",
+  "a photo of a vehicle part",
+  "a photo of sports equipment",
+  "a photo of a dog or cat",
+  "a photo of clothing on a hanger or laid flat",
+  "a photo of shoes",
+  "a photo of a trailer or camper",
+  "a photo of a boat",
+  "a photo of toys",
+  "a photo of appliances",
+  "a photo of a backpack or bag",
+  "a screenshot with text",
+  "a product advertisement",
+  "a photo of a man",
+  "a photo of a family",
+  "a photo of a yard or garden",
+  "a photo of a woman posing in lingerie or underwear",
+  "a photo of a woman in a bikini or swimsuit",
+  "a sexy or suggestive photo of a woman",
+  "a photo of a young woman posing for the camera",
+  "a photo of a woman posing with a car, truck or van",
+  "a photo of a dog, cat or other pet",
+  "a photo of farm animals or livestock",
+  "a photo of a house, cabin or real estate",
+  "a photo of a building or property for rent",
+  "a photo of a dirt bike or motorcycle",
+  "a photo of a mountain bike or e-bike",
+  "a photo of bicycle or motorcycle parts",
+  "a photo of a pickup truck or off-road vehicle",
+  "a photo of riding gear or a helmet",
+  "a photo of a dog",
+  "a photo of puppies",
+  "a photo of a cat or kittens",
+  "a photo of a horse",
+  "a photo of chickens or farm birds",
+  "a photo of pigs",
+  "a photo of goats or sheep",
+  "a photo of cattle",
+  "a photo of a pet bird",
+  "a photo of a fish tank",
+  "a photo of a reptile",
+  "a photo of a house exterior",
+  "a photo of a cabin",
+  "a photo of an apartment or room interior",
+  "a photo of a plot of land",
+  "a photo of a shed or tiny house",
+  "a photo of a garage or storage building",
+  "a photo of an office or retail space",
+  "a photo of food",
+  "a photo of baked goods",
+  "a photo of a woman wearing clothes",
+  "a photo of a man wearing clothes",
+  "a photo of clothing laid flat",
+  "a photo of a dress",
+  "a photo of jewelry",
+  "a photo of a handbag",
+  "a photo of a costume",
+  "a photo of a selfie of a person",
+  "a photo of a couple",
+  "a photo of a person getting a massage",
+  "a photo of a car being cleaned",
+  "a photo of a flyer or advertisement",
+  "a photo of a screenshot of text",
+  "a photo of event tickets",
+  "a photo of a van",
+  "a photo of an suv",
+  "a photo of a motorcycle",
+  "a photo of a dirt bike",
+  "a photo of an atv or utv",
+  "a photo of a trailer",
+  "a photo of a camper or rv",
+  "a photo of an electric bike",
+  "a photo of a mountain bike",
+  "a photo of a road bike",
+  "a photo of bicycle parts",
+  "a photo of motorcycle parts",
+  "a photo of car parts",
+  "a photo of tires and wheels",
+  "a photo of a helmet",
+  "a photo of riding gear",
+  "a photo of a couch",
+  "a photo of a table",
+  "a photo of a bed or mattress",
+  "a photo of a chair",
+  "a photo of kitchen appliances",
+  "a photo of a washer or dryer",
+  "a photo of home decor",
+  "a photo of holiday decorations",
+  "a photo of plants",
+  "a photo of a wood slab or lumber",
+  "a photo of a hot tub or sauna",
+  "a photo of a television",
+  "a photo of a phone",
+  "a photo of a computer",
+  "a photo of video games",
+  "a photo of power tools",
+  "a photo of hand tools",
+  "a photo of a generator",
+  "a photo of baby gear",
+  "a photo of gym equipment",
+  "a photo of hunting gear",
+  "a photo of camping gear",
+  "a photo of skis or snowboard",
+  "a photo of a guitar or instrument",
+  "a photo of a painting or art",
+  "a photo of collectibles",
+  "a photo of books",
+  "a photo of a kayak or canoe"
+ ],
+ "fittedOn": {
+  "photos": "COCO val2017 (5000) + Stanford Cars (2000)",
+  "texts": "COCO captions, ImageNet class names, everyday subjects (9140)"
+ }
+}

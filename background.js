@@ -163,34 +163,89 @@ async function imageRequest(path, body, timeoutMs) {
   return r.json();
 }
 
+/* ---------- image filter in this browser (engine/, offscreen.html) ----------
+ * No server: the model runs on this computer's graphics chip in a hidden
+ * extension page, which stays open so the model stays loaded. Extra failure
+ * codes: no-gpu (no WebGPU), loading (model still downloading). */
+const PHOTO_ORIGINS = ["https://*.fbcdn.net/*"];
+let creatingOffscreen = null;
+
+async function ensureOffscreen() {
+  if (await chrome.offscreen.hasDocument()) return;
+  creatingOffscreen ??= chrome.offscreen.createDocument({
+    url: "offscreen.html", reasons: ["WORKERS"],
+    justification: "runs the image filter's model on this computer's graphics chip"
+  }).catch((e) => { if (!/single offscreen/i.test(String(e))) throw e; })
+    .finally(() => { creatingOffscreen = null; });
+  await creatingOffscreen;
+}
+
+async function engineRequest(op, body, timeoutMs) {
+  if ((op === "score" || op === "addExamples") && !(await chrome.permissions.contains({ origins: PHOTO_ORIGINS }))) {
+    throw new ServiceError("no-access", "Chrome isn't letting the extension load Facebook's photos");
+  }
+  await ensureOffscreen();
+  const { engineDevice } = await chrome.storage.local.get({ engineDevice: "" });   // tests: "wasm"
+  const send = () => chrome.runtime.sendMessage({ target: "mplens-engine", op, body, device: engineDevice });
+  let timer;
+  const late = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new ServiceError("slow", "the image model in this browser is too slow to answer")), timeoutMs);
+  });
+  let r;
+  try {
+    // the page may still be starting: retry briefly when nobody answered
+    r = await Promise.race([send().catch(async () => { await new Promise((ok) => setTimeout(ok, 300)); return send(); }), late]);
+  } finally { clearTimeout(timer); }
+  if (!r) throw new ServiceError("error", "the image model in this browser didn't answer");
+  if (r.error || r.ok === false) throw new ServiceError(r.code || "error", r.error || "the image model failed");
+  return r;
+}
+
+// op -> [server path, server timeout, browser timeout]
+const IMAGE_OPS = {
+  score: ["/score", 2800, 25000],
+  addExamples: ["/examples", 8000, 25000],
+  removeExamples: ["/examples/remove", 8000, 8000],
+  learned: ["/learned", 8000, 15000],
+  health: ["/health", 5000, 8000]
+};
+
+async function imageCall(op, body) {
+  const { imageEngine } = await chrome.storage.sync.get({ imageEngine: "server" });
+  const [path, serverMs, browserMs] = IMAGE_OPS[op];
+  if (imageEngine === "browser") return engineRequest(op, body, browserMs);
+  return imageRequest(path, op === "health" ? null : body, serverMs);
+}
+
 function relay(promise, sendResponse) {
   promise.then(sendResponse, (e) => sendResponse({ error: String((e && e.message) || e), code: (e && e.code) || "error" }));
   return true;
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg.target === "mplens-engine") return;   // for the offscreen page
   if (msg.type === "imageScore") {
-    return relay(imageRequest("/score", { items: msg.items, prompts: msg.prompts, interests: msg.interests || [],
-                                          threshold: msg.threshold }, 2800), sendResponse);
+    return relay(imageCall("score", { items: msg.items, prompts: msg.prompts, interests: msg.interests || [],
+                                      threshold: msg.threshold }), sendResponse);
   }
   if (msg.type === "imageExampleAdd") {
-    return relay(imageRequest("/examples", { items: msg.items }, 8000), sendResponse);
+    return relay(imageCall("addExamples", { items: msg.items }), sendResponse);
   }
   if (msg.type === "imageExampleRemove") {
     const body = msg.all ? { all: true } : { ids: msg.ids };
-    return relay(imageRequest("/examples/remove", body, 8000), sendResponse);
+    return relay(imageCall("removeExamples", body), sendResponse);
   }
   if (msg.type === "imageLearned") {
     // learned categories are judged against the descriptions you chose (never
     // the learned ones), so they don't feed themselves
     return relay(chrome.storage.sync.get({ imageCategories: ["posing"], imagePrompts: [], imageThreshold: 0.5,
                                            imageInterestsOn: false, imageInterests: [] })
-      .then((s) => imageRequest("/learned", { prompts: globalThis.mplensChosenPrompts(s).list,
-                                              interests: s.imageInterestsOn ? s.imageInterests : [],
-                                              threshold: s.imageThreshold }, 8000)), sendResponse);
+      .then((s) => imageCall("learned", { prompts: globalThis.mplensChosenPrompts(s).list,
+                                          interests: s.imageInterestsOn ? s.imageInterests : [],
+                                          threshold: s.imageThreshold })), sendResponse);
   }
   if (msg.type === "imageHealth") {
-    return relay(imageRequest("/health", null, 5000), sendResponse);
+    return relay(imageCall("health", { load: !!msg.load }), sendResponse);
   }
   if (msg.type === "geocodePlace") {
     cachedGeocodePlace(msg.place).then(sendResponse);

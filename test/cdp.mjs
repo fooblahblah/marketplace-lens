@@ -9,8 +9,11 @@ import { join } from "node:path";
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export async function launch({ extension, chrome = process.env.MPLENS_CHROME || "/usr/bin/google-chrome-stable", args = [] } = {}) {
-  const profile = mkdtempSync(join(process.env.MPLENS_TEST_TMP || tmpdir(), "mplens-chrome-"));
+// profile: a directory to keep between runs (e.g. so a downloaded model stays
+// cached); default a throwaway one
+export async function launch({ extension, chrome = process.env.MPLENS_CHROME || "/usr/bin/google-chrome-stable", args = [],
+                               profile: keep } = {}) {
+  const profile = keep || mkdtempSync(join(process.env.MPLENS_TEST_TMP || tmpdir(), "mplens-chrome-"));
   const proc = spawn(chrome, [
     "--headless=new", "--remote-debugging-pipe", "--enable-unsafe-extension-debugging",
     `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", ...args, "about:blank"
@@ -50,7 +53,7 @@ export async function launch({ extension, chrome = process.env.MPLENS_CHROME || 
   }
   function kill() {
     proc.kill();
-    setTimeout(() => rmSync(profile, { recursive: true, force: true }), 500);
+    if (!keep) setTimeout(() => rmSync(profile, { recursive: true, force: true }), 500);
   }
 
   const extId = extension ? (await send("Extensions.loadUnpacked", { path: extension })).id : null;

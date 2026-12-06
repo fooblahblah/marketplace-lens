@@ -2,12 +2,12 @@
 // half in a few variants, on WebGPU and on the CPU (WebAssembly), and embeds a
 // fixed generated image so its output can be compared with the PyTorch model
 // on the GPU box (server/ compare: same pattern, see testPattern()).
-import { env, AutoProcessor, SiglipVisionModel, RawImage } from "./vendor/transformers.min.js";
+import { env, AutoProcessor, SiglipVisionModel, RawImage } from "../vendor/transformers.min.js";
 
 const MODEL = "onnx-community/siglip2-base-patch16-224-ONNX";
 env.allowLocalModels = false;
 env.useBrowserCache = true;                     // model files cached after the first download
-env.backends.onnx.wasm.wasmPaths = chrome.runtime.getURL("lab/vendor/");
+env.backends.onnx.wasm.wasmPaths = chrome.runtime.getURL("vendor/");
 
 const ALL_VARIANTS = [
   { device: "webgpu", dtype: "fp32" },

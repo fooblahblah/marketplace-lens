@@ -8,14 +8,24 @@ import { createServer } from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-export function startMockServer(port = 8765) {
+// photosDir: also serve its files at https://scontent.xx.fbcdn.net/photos/<file>
+// (Facebook's photo host, for the image filter in this browser)
+export function startMockServer(port = 8765, { photosDir } = {}) {
   const dir = mkdtempSync(join(process.env.MPLENS_TEST_TMP || tmpdir(), "mplens-cert-"));
   execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=www.facebook.com",
     "-keyout", join(dir, "key.pem"), "-out", join(dir, "cert.pem"), "-days", "1"], { stdio: "ignore" });
   const pages = join(import.meta.dirname, "pages");
   const server = createServer({ key: readFileSync(join(dir, "key.pem")), cert: readFileSync(join(dir, "cert.pem")) },
     (req, res) => {
-      const name = req.url.split("?")[0].split("/").filter(Boolean).pop();
+      const path = req.url.split("?")[0];
+      if (photosDir && /fbcdn\.net$/.test((req.headers.host || "").split(":")[0]) && path.startsWith("/photos/")) {
+        const f = join(photosDir, path.slice("/photos/".length).replace(/[^\w.-]/g, ""));
+        if (!existsSync(f)) { res.writeHead(404); res.end(); return; }
+        res.writeHead(200, { "Content-Type": "image/jpeg" });
+        res.end(readFileSync(f));
+        return;
+      }
+      const name = path.split("/").filter(Boolean).pop();
       const file = join(pages, name + ".html");
       if (!name || !existsSync(file)) { res.writeHead(404); res.end(); return; }
       res.writeHead(200, { "Content-Type": "text/html" });
@@ -23,5 +33,5 @@ export function startMockServer(port = 8765) {
     });
   server.listen(port);
   return { url: (name) => `https://www.facebook.com/marketplace/category/${name}`, close: () => server.close(),
-           chromeArgs: ["--ignore-certificate-errors", `--host-resolver-rules=MAP www.facebook.com 127.0.0.1:${port}`] };
+           chromeArgs: ["--ignore-certificate-errors", `--host-resolver-rules=MAP www.facebook.com 127.0.0.1:${port}, MAP scontent.xx.fbcdn.net 127.0.0.1:${port}`] };
 }

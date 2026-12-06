@@ -41,8 +41,10 @@
     hideSponsored: true,   // hide cards labelled "Sponsored"
     hideStyle: "compact",  // "compact": close the gaps; "cover": tile over it; "remove"
     debug: false,          // timing log, debug report, page probe (page-hooks.js)
-    // image filter: thumbnails are scored by the local GPU service (server/)
+    // image filter: thumbnails are scored by your GPU service (server/) or by
+    // the model in this browser (engine/): imageEngine "server" | "browser"
     imageFilter: false,
+    imageEngine: "server",
     imageCategories: ["posing"],  // presets from IMAGE_CATEGORIES
     imagePrompts: [],      // your own extra descriptions
     imageLearn: true,      // apply categories learned from your dismissals
@@ -145,8 +147,14 @@
     imgProblem = p;
     if (changed) scheduleBadge();
   }
-  const IMG_TIMEOUT_MS = 3000;
+  // the model in this browser is slower than a GPU server (~50 ms a photo on a
+  // laptop's graphics chip): smaller batches, so cards fill in as they're
+  // done, and a longer wait (the background gives up first, with a reason)
+  const inBrowser = () => settings.imageEngine === "browser";
+  const imgTimeoutMs = () => (inBrowser() ? 30000 : 3000);
+  const imgBatch = () => (inBrowser() ? 16 : 100);
   const IMG_RETRY_MS = 30 * 1000;
+  const IMG_LOADING_RETRY_MS = 5 * 1000;   // model still loading: try again soon
   const IMG_SRC_WAIT_MS = 1500;
 
   const ITEM_SEL = 'a[href*="/marketplace/item/"]';
@@ -325,6 +333,7 @@
       if (changes.imageInterestsOn || changes.imageInterests) fetchLearned();
       if (changes.imageFilter) { setImgProblem(null); imgDownUntil = 0; fetchLearned(); }
       if (changes.imageServer) { imgDownUntil = 0; }
+      if (changes.imageEngine) { imgVerdicts.clear(); setImgProblem(null); imgDownUntil = 0; fetchLearned(); }
       if (changes.debug) syncDebug();
       settingsChanged();
       return;
@@ -630,7 +639,8 @@
     imgTimer = null;
     const items = [...imgQueue.values()];
     imgQueue = new Map();
-    for (let i = 0; i < items.length; i += 100) sendImages(items.slice(i, i + 100));
+    const n = imgBatch();
+    for (let i = 0; i < items.length; i += n) sendImages(items.slice(i, i + n));
   }
 
   function sendImages(items) {
@@ -639,7 +649,7 @@
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      if (!results) imgDownUntil = Date.now() + IMG_RETRY_MS;
+      if (!results) imgDownUntil = Date.now() + (problem && problem.code === "loading" ? IMG_LOADING_RETRY_MS : IMG_RETRY_MS);
       setImgProblem(results ? null : problem || { code: "error", message: "the image service didn't answer" });
       const byId = new Map((results || []).map((r) => [r.id, r]));
       for (const it of items) {
@@ -653,7 +663,7 @@
       }
       reprocessIds(items.map((it) => it.id));
     };
-    const timer = setTimeout(() => finish(null, { code: "slow", message: "the image service is too slow to answer" }), IMG_TIMEOUT_MS);
+    const timer = setTimeout(() => finish(null, { code: "slow", message: "the image service is too slow to answer" }), imgTimeoutMs());
     try {
       chrome.runtime.sendMessage({ type: "imageScore", items, prompts: imagePromptList().list,
                                    interests: activeInterests(),
@@ -1573,7 +1583,9 @@
       "no-server": "Set the image service address in the extension popup.",
       "token": "Check the token in the extension popup.",
       "unreachable": "Is the image service running? Listings are shown unfiltered until it's back.",
-      "slow": "Listings are shown unfiltered until it answers in time."
+      "slow": "Listings are shown unfiltered until it answers in time.",
+      "no-gpu": "Use a GPU server instead (extension popup → Image filter).",
+      "loading": "Listings are shown unfiltered until it's ready."
     }[code] || "Listings are shown unfiltered meanwhile.";
   }
 

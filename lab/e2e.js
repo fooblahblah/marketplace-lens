@@ -3,12 +3,12 @@
 // adapter into so400m's space -> the service's own scoring, with so400m's
 // description embeddings precomputed (lab/adapter/, from server/probe_e2e.py).
 // Photos: lab/photos/manifest.json. ?device=webgpu|wasm&resize=pil|library&auto
-import { env, SiglipVisionModel, Tensor } from "./vendor/transformers.min.js";
+import { env, SiglipVisionModel, Tensor } from "../vendor/transformers.min.js";
 
 const MODEL = "onnx-community/siglip2-base-patch16-224-ONNX";
 env.allowLocalModels = false;
 env.useBrowserCache = true;
-env.backends.onnx.wasm.wasmPaths = chrome.runtime.getURL("lab/vendor/");
+env.backends.onnx.wasm.wasmPaths = chrome.runtime.getURL("vendor/");
 
 const params = new URLSearchParams(location.search);
 const DEVICE = params.get("device") || "webgpu";

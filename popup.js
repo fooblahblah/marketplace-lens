@@ -37,7 +37,8 @@ const DEFAULTS = {
   ],
   imageThreshold: 0.5,
   imageSimilarity: 0.9,
-  imageServer: ""
+  imageServer: "",
+  imageEngine: "server"           // "server" (your GPU service) or "browser" (engine/)
 };
 
 const LIST_FIELDS = [
@@ -53,7 +54,7 @@ const BOOL_FIELDS = [
 ];
 const NUM_FIELDS = ["priceMin", "priceMax", "radiusMiles", "imageThreshold", "imageSimilarity"];
 const SELECT_FIELDS = ["recency"];          // numeric values
-const CHOICE_FIELDS = ["hideStyle"];        // string values
+const CHOICE_FIELDS = ["hideStyle", "imageEngine"];   // string values
 const TEXT_FIELDS = ["imageServer"];
 // one prompt per line, case and commas kept (unlike the keyword lists)
 const LINE_FIELDS = ["imagePrompts", "imageInterests"];
@@ -87,6 +88,7 @@ function load() {
     SELECT_FIELDS.forEach((k) => ($(k).value = String(s[k] ?? 0)));
     CHOICE_FIELDS.forEach((k) => ($(k).value = s[k] ?? DEFAULTS[k]));
     TEXT_FIELDS.forEach((k) => ($(k).value = s[k] || ""));
+    syncEngine();
     // descriptions saved before categories existed: the built-in ones become
     // the "posing" preset; lines you wrote yourself stay in your own list
     let cats = s.imageCategories || DEFAULTS.imageCategories;
@@ -153,7 +155,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   $("clear").addEventListener("click", () => {
     // keep the image service address; everything else goes back to defaults
-    const { imageServer, ...rest } = DEFAULTS;
+    const { imageServer, imageEngine, ...rest } = DEFAULTS;
     chrome.storage.sync.set(rest, () => {
       load();
       flashSaved();
@@ -199,13 +201,18 @@ document.addEventListener("DOMContentLoaded", () => {
     chrome.storage.local.set({ imageToken: $("imageToken").value.trim() });
   });
   $("imageFilter").addEventListener("change", async (e) => {
-    if (e.target.checked && !(await grantServerAccess())) e.target.checked = false;
+    if (e.target.checked && !(await grantImageAccess())) e.target.checked = false;
     syncImageBody();
     save();
     if (e.target.checked) testImageService();
   });
   $("imageTest").addEventListener("click", async () => {
-    if (await grantServerAccess()) testImageService();
+    if (await grantImageAccess()) testImageService();
+  });
+  $("imageEngine").addEventListener("change", () => {
+    syncEngine();
+    setImageStatus("");
+    setTimeout(quietImageCheck, 300);
   });
 
   // ---- radius center ----
@@ -267,6 +274,13 @@ function refreshMemory() {
 // The fields stay usable while the filter is off: the address and token have
 // to be filled in before it can be turned on.
 function syncImageBody() {}
+
+// the server's address and token only matter when photos go to the server
+function syncEngine() {
+  const browser = $("imageEngine").value === "browser";
+  $("serverFields").hidden = browser;
+  $("browserNote").hidden = !browser;
+}
 
 // Categories the image service learned from your dismissals, each with its
 // evidence and a switch (turned-off keys live in imageLearnedOff).
@@ -339,8 +353,25 @@ async function grantServerAccess() {
   return ok;
 }
 
+// In this browser the extension needs Facebook's photo host instead.
+// Must run inside the click/change handler (a user gesture).
+async function grantImageAccess() {
+  if ($("imageEngine").value !== "browser") return grantServerAccess();
+  save();
+  let ok = false;
+  try { ok = await chrome.permissions.request({ origins: ["https://*.fbcdn.net/*"] }); }
+  catch (e) {
+    setImageStatus("Chrome couldn't ask for access here: use the toolbar icon's popup for this step", "err");
+    return false;
+  }
+  if (!ok) setImageStatus("access to Facebook's photos was not allowed", "err");
+  return ok;
+}
+
 const SERVICE_HINTS = {
   "no-access": "click Test to allow access",
+  "no-gpu": "choose \"my GPU server\" instead",
+  "loading": "click Test to see its progress",
   "no-server": "enter the address above",
   "token": "check the token below",
   "unreachable": "is it running?",
@@ -350,26 +381,40 @@ const SERVICE_HINTS = {
 // On opening the popup: if the filter is on, say whether the service works,
 // without asking Chrome for anything (that needs a click on Test)
 function quietImageCheck() {
-  chrome.storage.sync.get({ imageFilter: false, imageServer: "" }, (s) => {
-    if (!s.imageFilter || !s.imageServer) return;
+  chrome.storage.sync.get({ imageFilter: false, imageServer: "", imageEngine: "server" }, (s) => {
+    const browser = s.imageEngine === "browser";
+    if (!s.imageFilter || (!browser && !s.imageServer)) return;
     chrome.runtime.sendMessage({ type: "imageHealth" }, (r) => {
       if (chrome.runtime.lastError || !r) return;
       if (r.error) setImageStatus(`⚠ not working: ${r.error}` + (SERVICE_HINTS[r.code] ? ` (${SERVICE_HINTS[r.code]})` : ""), "err");
-      else setImageStatus(`✓ ${r.device} · ${r.cached} photos cached · ${r.usableExamples} dismissed examples`, "ok");
+      else if (browser && r.state === "loading") setImageStatus(`loading the image model: ${r.progress}%…`);
+      else if (browser && r.state !== "ready") setImageStatus(`${r.device} · the model loads when Marketplace needs it (or click Test)`);
+      else setImageStatus(healthLine(r), "ok");
     });
   });
 }
 
+const healthLine = (r) => `✓ ${r.device} · ${r.cached} photos cached · ${r.usableExamples} dismissed examples`;
+
+let testPoll = null;
 function testImageService() {
-  setImageStatus("contacting the image service…");
+  const browser = $("imageEngine").value === "browser";
+  setImageStatus(browser ? "loading the image model…" : "contacting the image service…");
+  clearTimeout(testPoll);
   // give the debounced saves (address, token) a moment to land
-  setTimeout(() => {
-    chrome.runtime.sendMessage({ type: "imageHealth" }, (r) => {
+  const ask = (first) => {
+    chrome.runtime.sendMessage({ type: "imageHealth", load: browser }, (r) => {
       if (chrome.runtime.lastError || !r) setImageStatus("no answer from the extension", "err");
-      else if (r.error) setImageStatus("can't use the service: " + r.error + (SERVICE_HINTS[r.code] ? ` (${SERVICE_HINTS[r.code]})` : ""), "err");
-      else setImageStatus(`✓ ${r.device} · ${r.cached} photos cached · ${r.usableExamples} dismissed examples`, "ok");
+      else if (r.error) setImageStatus("can't use it: " + r.error + (SERVICE_HINTS[r.code] ? ` (${SERVICE_HINTS[r.code]})` : ""), "err");
+      else if (browser && r.state !== "ready") {
+        // first time: a 372 MB download; afterwards a few seconds from the cache
+        setImageStatus(r.progress ? `downloading the image model: ${r.progress}% of 372 MB (only the first time)…`
+                                  : "loading the image model…");
+        testPoll = setTimeout(() => ask(false), 1000);
+      } else setImageStatus(healthLine(r), "ok");
     });
-  }, 400);
+  };
+  setTimeout(() => ask(true), 400);
 }
 
 function syncRadiusBody() {

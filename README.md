@@ -65,13 +65,21 @@ FB doesn't expose per-listing GPS in the feed, so the extension geocodes the **c
 - Distance is a haversine from your center to the **city centroid**. So the cutoff is enforced at city granularity — a town whose center is 18 mi out is hidden under a 15 mi radius even if its edge is closer. For most "keep it local" use this is exactly what you want; if you need a town that straddles your line, nudge the radius up a couple miles or whitelist it by text.
 - While a card's city is being geocoded, the card stays invisible (its space is kept, so the grid doesn't jump), then appears or collapses. Cached cities are instant. If a lookup fails (network trouble), the card is shown and the lookup retried a minute later.
 
-## Image filter (optional, runs on your own GPU)
+## Image filter (optional: your own GPU server, or in this browser)
 
 Some listings only stand out by their photo. **Image filter** sends each listing's thumbnail address and title to a small service you run on your own machine with a GPU (see [`server/`](server/README.md)), which scores the photo against descriptions you write ("a photo of a woman in a bikini or swimsuit") and against listings you've dismissed. Every × teaches it: photos like the ones you dismiss get hidden too.
 
 To use it: start the service, then in the popup turn on **Hide listings by their photo**, enter the service address (e.g. `http://192.168.1.50:8000`) and its token, and allow access when Chrome asks. Cards stay invisible until scored (typically well under a second); if the service is unreachable, cards are shown and it's retried 30 seconds later. Each hidden card's scores are in its `data-mplens-img` attribute, for tuning the two thresholds.
 
 Pick what to hide with the **Hide photos of** checkboxes: *women posing or modelling clothes*, *animals and pets*, *houses and property*. Each is a set of descriptions measured on real listings. Add your own under **Also hide photos of** (one per line, e.g. "a photo of baked goods"). **Match at least** sets how sure it must be (0–1). **Also hide what I keep dismissing** learns categories from your × clicks: the service labels every photo it has seen with an everyday subject (a dog, a cabin, collectibles…) and when you've dismissed at least 3 photos of a subject (or a group, like animals) and they're a third or more of those you've seen, that subject becomes a learned category, listed in the popup with its evidence and a switch. Subjects you browse for never qualify, because you keep far more of them than you dismiss. Listings you dismiss with × also count directly: a listing whose photo is at least **Like a dismissed one** similar to one you dismissed is hidden too, which mainly catches the same listing posted again.
+
+### Without a server: in this browser
+
+Under **Check photos with**, choose **this browser (no server)** to run the image filter on your own computer's graphics chip instead. Nothing is installed and no photo leaves your computer. Click **Test** once: Chrome asks to let the extension load Facebook's photos, and the image model (SigLIP 2 base, 372 MB) downloads from Hugging Face and is cached. Descriptions you type yourself need its text half too (283 MB, downloaded the first time one is used); the built-in ones don't.
+
+It needs WebGPU (current Chrome on most laptops and desktops with a graphics chip from the last several years; Macs with Apple silicon). Without it the popup says so: running the model on the CPU would take about a second per photo. Measured: ~50 ms per photo on an Intel Arc laptop chip, ~4 ms on an RTX 4090; a batch of 16 listings fills in within a second or so.
+
+It runs a smaller model than the server, translated into the server model's terms by an "adapter" fitted on public photos (COCO, Stanford Cars; nothing from anyone's browsing), so its answers are close to the server's but not identical: on 1,384 Marketplace photos it agreed with the server 93.5% of the time in "show only my interests" mode and 99.1–99.6% on the built-in categories (89–98% with descriptions you type). Dismissed examples and learned categories are kept in this browser, separately from the server's. How it was measured, and how to rebuild `model/`: `server/probe_*.py`, `scripts/export-browser-model.sh`. The model runtime (`vendor/`, ~28 MB) isn't in git: run `scripts/fetch-vendor.sh` after cloning.
 
 ## No flash of unwanted listings
 

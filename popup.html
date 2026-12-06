@@ -186,16 +186,28 @@
           </label>
         </div>
         <label class="field">
-          <span>Image service</span>
+          <span>Check photos with</span>
           <div class="row">
-            <input type="text" id="imageServer" placeholder="http://192.168.1.50:8000" />
+            <select id="imageEngine">
+              <option value="server">my GPU server</option>
+              <option value="browser">this browser (no server)</option>
+            </select>
             <button id="imageTest" class="solid">Test</button>
           </div>
         </label>
-        <label class="field">
-          <span>Token <em>(kept in this browser only)</em></span>
-          <input type="password" id="imageToken" autocomplete="off" />
-        </label>
+        <div id="serverFields">
+          <label class="field">
+            <span>Image service address</span>
+            <input type="text" id="imageServer" placeholder="http://192.168.1.50:8000" />
+          </label>
+          <label class="field">
+            <span>Token <em>(kept in this browser only)</em></span>
+            <input type="password" id="imageToken" autocomplete="off" />
+          </label>
+        </div>
+        <p class="note" id="browserNote">Runs a small image model on this computer's graphics chip; photos never leave it.
+          Test downloads the model the first time (372&nbsp;MB, once). Descriptions you type yourself need one more
+          download (283&nbsp;MB) the first time.</p>
         <p class="center-status" id="imageStatus"></p>
         <p class="note">Listings you dismiss with &times; teach it: photos like them get hidden too.</p>
       </div>
