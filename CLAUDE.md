@@ -1,0 +1,89 @@
+# Marketplace Lens (fork): notes for coding sessions
+
+Chrome MV3 extension that filters Facebook Marketplace. This fork adds
+persistent dismissal (×), pre-render filtering, closing the gaps left by hidden
+cards, and an **image filter** that scores listing photos with SigLIP 2, either
+on the owner's GPU server (`server/`) or **in the browser** (`engine/`, no
+server). The README explains the features; this file is the working context.
+
+## How the owner uses it
+- Browses with the image filter in **"Show only listings matching my
+  interests"** mode (dirt bikes, mountain bikes, bike/moto parts, pickups /
+  off-road, riding gear) plus the block categories. Blocking junk category by
+  category felt futile; treat interests mode as the main experience.
+- Chrome loads the extension **unpacked from the clone**. Switching branches
+  in that folder changes what Chrome runs (an extension reload then silently
+  drops features). Do branch work in a separate git worktree and only update
+  the loaded folder deliberately, with a tested version, then say to click ↻
+  on the extension and reload Marketplace.
+- Keeps all work under `~/workspace`. Commit when asked; push only when asked.
+  The repo is public: never commit LAN addresses, usernames, tokens or
+  `server/.env`. Machine-specific values go in gitignored `scripts/local.env`
+  (`MPLENS_HOST=user@host` for the GPU box) or `server/.env` (`MPLENS_TOKEN`).
+
+## Layout
+- `content.js` (isolated world) + `page-hooks.js` (MAIN world, document_start):
+  filtering, gate/shimmer, × dismiss, hidden-listings panel, "close the gaps"
+  layout (hidden cards become invisible ghosts; shown cards are moved with CSS
+  `translate` into free slots; cards on screen or above it never move).
+- `background.js`: geocoding (open-meteo, zippopotam), and image requests routed
+  by the `imageEngine` setting: `"server"` (HTTP to `server/`) or `"browser"`
+  (messages to the offscreen page). Failure codes shown to the user: no-server,
+  no-access, unreachable, slow, token, no-gpu, loading, no-runtime, error.
+- `engine/` + `offscreen.html`: the in-browser image service. SigLIP 2 base
+  (ONNX, fp32, WebGPU) embeds photos; a linear adapter (`model/adapter.bin`)
+  maps them into SigLIP 2 so400m's space, where they're scored exactly as
+  `server/app.py` scores them. Built-in descriptions are precomputed
+  (`model/texts.bin`); typed ones use the base text model (int8, wasm) plus
+  `model/text-adapter.bin`. Photos are resized with a bit-exact port of
+  Pillow's bilinear resize (`engine/preprocess.js`): the browser's own resize
+  shifted embeddings enough to flip decisions. Examples, photo vectors and
+  typed descriptions are stored in IndexedDB.
+- `vendor/` (gitignored, ~28 MB): Transformers.js + ONNX Runtime wasm.
+  **A fresh clone needs `scripts/fetch-vendor.sh`** (npm), else the in-browser
+  filter reports "no-runtime".
+- `model/` (committed, ~8 MB): built from public data only by
+  `scripts/export-browser-model.sh` (needs a GPU box with the server checkout).
+- `server/`: FastAPI image service (`app.py`), plus experiment scripts
+  (`probe_*.py`, `compare_models.py`, `check_bench.py`, `export_browser_model.py`).
+- `lab/`: in-browser experiments (`bench.html` speed/correctness, `e2e.html`
+  whole chain); `lab/fetch-photos.py` downloads Commons test photos to
+  `lab/photos/` (gitignored).
+
+## Tests
+Headless Chrome over CDP (`test/cdp.mjs`, no dependencies), with an HTTPS mock
+of www.facebook.com and of Facebook's photo host (`test/mock-server.mjs`,
+`test/pages/*.html`). Run with node, e.g. `node test/holes.test.mjs`.
+- No server needed: `holes`, `load-marker`, `engine`, `engine-loading`
+  (the engine tests need `vendor/` and `lab/photos/`).
+- Need the GPU server: `interests`, `image-warning`
+  (`MPLENS_SERVER=http://host:8000 MPLENS_TOKEN=...`).
+- Env: `MPLENS_CHROME` (browser binary; default `/usr/bin/google-chrome-stable`;
+  on a Mac `"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"`),
+  `MPLENS_TEST_TMP` (temp dir), `MPLENS_CHROME_ARGS` (WebGPU in headless Chrome
+  on Linux needed `--enable-unsafe-webgpu --enable-features=Vulkan
+  --use-angle=vulkan`; untested on macOS), `MPLENS_ENGINE_DEVICE=wasm` (CPU,
+  ~1 s a photo, when WebGPU isn't available headless).
+- `node test/lab-headless.mjs "lab/e2e.html?auto&device=webgpu" out.json` runs a lab page.
+
+## Measured (December 2026)
+- In-browser vs the server's model, 1,384 Marketplace photos: interests mode
+  agrees 93.5%, block categories 99.1–99.6%; typed descriptions 89–98%. Most
+  disagreements are borderline listings where the server is arguable too.
+  An adapter fitted only on Marketplace photos failed on unseen kinds (31% on
+  animals); COCO + Stanford Cars fixed that. eBay product photos didn't help.
+- Speed: ~40–50 ms/photo fp32 on an Intel Arc laptop (fp16 runs but computes
+  wrong there), 4 ms on an RTX 4090, Apple silicon similar to or a bit faster
+  than the Arc; CPU (wasm) ~800 ms, so the in-browser mode requires WebGPU.
+- The big model's int8 text half is too lossy (89% on interests).
+
+## Open ideas (not started)
+- fp16 where it computes correctly (startup self-check against a fixed test
+  image): about half the time and download; check `lab/bench.html` on a Mac first.
+- Public Marketplace-like text (product titles) for the text adapter;
+  motorcycle-parts / trailer photos for the photo adapter.
+- Learn interests from listings the user opens; export/import settings
+  (unpacked extensions get a different ID per folder, so Chrome sync doesn't
+  carry settings between machines).
+- Dismissed examples and learned categories are separate per engine (server
+  vs browser) and per machine.
