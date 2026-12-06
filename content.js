@@ -154,7 +154,15 @@
   const imgTimeoutMs = () => (inBrowser() ? 30000 : 3000);
   const imgBatch = () => (inBrowser() ? 16 : 100);
   const IMG_RETRY_MS = 30 * 1000;
-  const IMG_LOADING_RETRY_MS = 5 * 1000;   // model still loading: try again soon
+  // the model in this browser is still loading (a few seconds from its cache,
+  // longer the first time it downloads): cards wait for it, asking again every
+  // few seconds, for up to a minute; then they're shown and checked when it's ready
+  const IMG_LOADING_RETRY_MS = 3 * 1000;
+  const IMG_LOADING_MAX_MS = 60 * 1000;
+  let imgLoadingSince = 0;
+  let imgRetryTimer = null;
+  const modelLoading = () => !!imgProblem && imgProblem.code === "loading" && imgLoadingSince > 0 &&
+    Date.now() - imgLoadingSince < IMG_LOADING_MAX_MS;
   const IMG_SRC_WAIT_MS = 1500;
 
   const ITEM_SEL = 'a[href*="/marketplace/item/"]';
@@ -333,7 +341,7 @@
       if (changes.imageInterestsOn || changes.imageInterests) fetchLearned();
       if (changes.imageFilter) { setImgProblem(null); imgDownUntil = 0; fetchLearned(); }
       if (changes.imageServer) { imgDownUntil = 0; }
-      if (changes.imageEngine) { imgVerdicts.clear(); setImgProblem(null); imgDownUntil = 0; fetchLearned(); }
+      if (changes.imageEngine) { imgVerdicts.clear(); setImgProblem(null); imgDownUntil = 0; imgLoadingSince = 0; fetchLearned(); }
       if (changes.debug) syncDebug();
       settingsChanged();
       return;
@@ -586,7 +594,12 @@
   }
 
   function imageCheck(anchor, id, d) {
-    if (!settings.imageFilter || !id || Date.now() < imgDownUntil) return SHOW;
+    if (!settings.imageFilter || !id) return SHOW;
+    if (Date.now() < imgDownUntil) {
+      // the filter isn't working: show the card now, check it again once it is
+      if (!imgVerdicts.has(id)) imgVerdicts.set(id, { state: "error", url: thumbnailUrl(anchor), title: d.title });
+      return SHOW;
+    }
     if (settings.imageLearn && !learnedReady) return PENDING;   // see fetchLearned
     const v = imgVerdicts.get(id);
     if (v && (v.state === "pending" || v.state === "waiting")) {
@@ -649,7 +662,25 @@
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      if (!results) imgDownUntil = Date.now() + (problem && problem.code === "loading" ? IMG_LOADING_RETRY_MS : IMG_RETRY_MS);
+      if (!results && problem && problem.code === "loading") {
+        if (!imgLoadingSince) imgLoadingSince = Date.now();
+        if (Date.now() - imgLoadingSince < IMG_LOADING_MAX_MS) {
+          // keep these cards waiting and ask again shortly
+          setImgProblem(problem);
+          for (const it of items) {
+            const v = imgVerdicts.get(it.id);
+            if (!v || v.state !== "done") imgVerdicts.set(it.id, { state: "pending" });
+          }
+          setTimeout(() => { for (const it of items) queueImage(it.id, it.image_url, it.title); }, IMG_LOADING_RETRY_MS);
+          return;
+        }
+      }
+      const recovered = !!results && !!imgProblem;
+      if (results) imgLoadingSince = 0;
+      else {
+        imgDownUntil = Date.now() + IMG_RETRY_MS;
+        scheduleImgRetry(IMG_RETRY_MS);
+      }
       setImgProblem(results ? null : problem || { code: "error", message: "the image service didn't answer" });
       const byId = new Map((results || []).map((r) => [r.id, r]));
       for (const it of items) {
@@ -658,10 +689,12 @@
         if (r && !r.error) {
           imgVerdicts.set(it.id, { state: "done", res: r, url: it.image_url, title: it.title });
         } else if (!prev || prev.state !== "done") {
-          imgVerdicts.set(it.id, { state: "error" });   // show it; never hold a card hostage
+          // show it (never hold a card hostage); kept to check again later
+          imgVerdicts.set(it.id, { state: "error", url: it.image_url, title: it.title });
         }
       }
       reprocessIds(items.map((it) => it.id));
+      if (recovered) retryFailed();
     };
     const timer = setTimeout(() => finish(null, { code: "slow", message: "the image service is too slow to answer" }), imgTimeoutMs());
     try {
@@ -674,6 +707,23 @@
       });
     } catch (e) {
       finish(null, { code: "error", message: "the extension was reloaded: reload this page" });
+    }
+  }
+
+  // Cards shown because the filter wasn't working get checked again: when it
+  // answers again, or on a timer (nothing else would ask while you sit still).
+  function scheduleImgRetry(ms) {
+    clearTimeout(imgRetryTimer);
+    imgRetryTimer = setTimeout(retryFailed, ms + 100);
+  }
+
+  function retryFailed() {
+    clearTimeout(imgRetryTimer);
+    imgRetryTimer = null;
+    imgDownUntil = 0;
+    // the cards stay shown while they're checked again; a verdict replaces that
+    for (const [id, v] of imgVerdicts) {
+      if (v.state === "error" && v.url) queueImage(id, v.url, v.title);
     }
   }
 
@@ -1461,8 +1511,15 @@
     launcherEl.classList.toggle("mplens-working", working);
     launcherEl.classList.toggle("mplens-active", settings.enabled && n > 0 && !working);
 
-    const warn = settings.enabled && settings.imageFilter && imgProblem;
+    const loadingModel = settings.enabled && settings.imageFilter && modelLoading();
+    const warn = settings.enabled && settings.imageFilter && imgProblem && !loadingModel;
     launcherEl.classList.toggle("mplens-warn", !!warn);
+    if (loadingModel) {
+      launcherEl.classList.add("mplens-working");
+      launcherEl.title = `Image filter: ${imgProblem.message}. Listings appear as soon as it's ready.`;
+      countEl.textContent = "loading image model…";
+      return;
+    }
     launcherEl.title = warn ? `Image filter isn't working: ${imgProblem.message}. ${fixHint(imgProblem.code)}`
                             : "Marketplace Lens — filters";
     if (warn) { countEl.textContent = "⚠ image filter off"; return; }
