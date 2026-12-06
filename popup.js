@@ -371,6 +371,7 @@ async function grantImageAccess() {
 const SERVICE_HINTS = {
   "no-access": "click Test to allow access",
   "no-gpu": "choose \"my GPU server\" instead",
+  "no-runtime": "run scripts/fetch-vendor.sh in the extension's folder, then reload the extension",
   "loading": "click Test to see its progress",
   "no-server": "enter the address above",
   "token": "check the token below",

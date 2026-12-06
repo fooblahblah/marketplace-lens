@@ -22,11 +22,12 @@ const ARGS = (process.env.MPLENS_CHROME_ARGS || "").split(" ").filter(Boolean);
 
 // a copy of the extension at a fixed path (same extension ID, so the model
 // cached in the kept profile is found again), optionally allowed Facebook's photos
-function extensionCopy(name, allowPhotos) {
+function extensionCopy(name, allowPhotos, { noVendor = false } = {}) {
   const dir = join(tmp, name);
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
-  cpSync(src, dir, { recursive: true, filter: (p) => !/\/(server|test|lab|scripts|\.git)(\/|$)/.test(p.slice(src.length)) });
+  cpSync(src, dir, { recursive: true, filter: (p) => !/\/(server|test|lab|scripts|\.git)(\/|$)/.test(p.slice(src.length)) &&
+    !(noVendor && /^\/vendor(\/|$)/.test(p.slice(src.length))) });
   if (allowPhotos) {
     const m = JSON.parse(readFileSync(join(dir, "manifest.json")));
     m.host_permissions.push("https://*.fbcdn.net/*");
@@ -148,6 +149,28 @@ async function cards(b, sessionId) {
     const cs = await cards(b, page.sessionId);
     check(st.warn && /photos/.test(st.title), `no access: warns ("${st.title}")`);
     check(cs.every((c) => c.state.startsWith("show")), "no access: listings are shown");
+  } catch (e) {
+    console.error("FAILED:", e.message); failures++;
+  } finally {
+    b.kill();
+  }
+}
+// 3. a fresh clone without the model runtime (vendor/): says what to run
+{
+  const b = await launch({ extension: extensionCopy("mplens-engine-ext-novendor", true, { noVendor: true }),
+                           args: [...server.chromeArgs, ...ARGS] });
+  try {
+    const pop = await b.open(`chrome-extension://${b.extId}/popup.html`);
+    await sleep(600);
+    await b.ev(`chrome.storage.sync.set(${JSON.stringify(SETTINGS)})`, pop.sessionId);
+    const page = await b.open(server.url("engine-cards"));
+    await sleep(5000);
+    const title = await b.ev(`document.getElementById("mplens-launcher").title`, page.sessionId);
+    await b.send("Page.reload", {}, pop.sessionId);
+    await sleep(2000);
+    const status = await b.ev(`document.getElementById("imageStatus").textContent`, pop.sessionId);
+    check(/vendor/.test(title) && /fetch-vendor/.test(title), `no runtime: the page says what to run ("${title}")`);
+    check(/vendor/.test(status) && /fetch-vendor/.test(status), `no runtime: so does the popup ("${status}")`);
   } catch (e) {
     console.error("FAILED:", e.message); failures++;
   } finally {

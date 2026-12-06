@@ -1642,6 +1642,7 @@
       "unreachable": "Is the image service running? Listings are shown unfiltered until it's back.",
       "slow": "Listings are shown unfiltered until it answers in time.",
       "no-gpu": "Use a GPU server instead (extension popup → Image filter).",
+      "no-runtime": "Run scripts/fetch-vendor.sh in the extension's folder, then reload the extension.",
       "loading": "Listings are shown unfiltered until it's ready."
     }[code] || "Listings are shown unfiltered meanwhile.";
   }

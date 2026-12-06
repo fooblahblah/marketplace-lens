@@ -180,21 +180,53 @@ async function ensureOffscreen() {
   await creatingOffscreen;
 }
 
+// The model runtime (vendor/) isn't in git: a fresh clone needs scripts/fetch-vendor.sh
+async function runtimePresent() {
+  try { return (await fetch(chrome.runtime.getURL("vendor/transformers.min.js"), { method: "HEAD" })).ok; }
+  catch (e) { return false; }
+}
+
+const NO_RECEIVER = /Receiving end does not exist|Could not establish connection/i;
+const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+
+// Send to the offscreen page, giving it a few seconds to start listening (it
+// loads the model runtime first). If it never does, say why.
+async function sendToEngine(msg) {
+  let restarted = false;
+  for (const deadline = Date.now() + 6000; ;) {
+    try {
+      return await chrome.runtime.sendMessage(msg);
+    } catch (e) {
+      if (!NO_RECEIVER.test(String(e && e.message || e))) throw e;
+      if (Date.now() < deadline) { await wait(250); continue; }
+      if (!(await runtimePresent())) {
+        throw new ServiceError("no-runtime", "the model runtime (vendor/) is missing from the extension's folder");
+      }
+      if (restarted) throw new ServiceError("error", "the image model's page didn't start (its errors are on chrome://extensions)");
+      // the page may have crashed: start a fresh one, once
+      restarted = true;
+      await chrome.offscreen.closeDocument().catch(() => {});
+      await ensureOffscreen();
+    }
+  }
+}
+
 async function engineRequest(op, body, timeoutMs) {
   if ((op === "score" || op === "addExamples") && !(await chrome.permissions.contains({ origins: PHOTO_ORIGINS }))) {
     throw new ServiceError("no-access", "Chrome isn't letting the extension load Facebook's photos");
   }
+  if (!(await runtimePresent())) {
+    throw new ServiceError("no-runtime", "the model runtime (vendor/) is missing from the extension's folder");
+  }
   await ensureOffscreen();
   const { engineDevice } = await chrome.storage.local.get({ engineDevice: "" });   // tests: "wasm"
-  const send = () => chrome.runtime.sendMessage({ target: "mplens-engine", op, body, device: engineDevice });
   let timer;
   const late = new Promise((_, reject) => {
     timer = setTimeout(() => reject(new ServiceError("slow", "the image model in this browser is too slow to answer")), timeoutMs);
   });
   let r;
   try {
-    // the page may still be starting: retry briefly when nobody answered
-    r = await Promise.race([send().catch(async () => { await new Promise((ok) => setTimeout(ok, 300)); return send(); }), late]);
+    r = await Promise.race([sendToEngine({ target: "mplens-engine", op, body, device: engineDevice }), late]);
   } finally { clearTimeout(timer); }
   if (!r) throw new ServiceError("error", "the image model in this browser didn't answer");
   if (r.error || r.ok === false) throw new ServiceError(r.code || "error", r.error || "the image model failed");
