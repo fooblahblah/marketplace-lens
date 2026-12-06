@@ -282,6 +282,7 @@ function prepPool() {
     broken = true;
   }
   pool = {
+    waiting: () => queue.length + pending.size,
     prep(url, doc) {
       if (broken) return fetchPrepared(url);
       return new Promise((resolve) => { queue.push({ id: ++seq, url, doc, resolve }); pump(); });
@@ -291,8 +292,10 @@ function prepPool() {
 }
 
 let gpuQueue = Promise.resolve();          // one model call at a time
+let gpuWaiting = 0;
 function onGpu(fn) {
-  const run = gpuQueue.then(fn, fn);
+  gpuWaiting++;
+  const run = gpuQueue.then(fn, fn).finally(() => { gpuWaiting--; });
   gpuQueue = run.catch(() => {});
   return run;
 }
@@ -595,7 +598,8 @@ async function health({ load = false } = {}, forced) {
     device: device === "wasm" ? "cpu (wasm)" : gpu ? `webgpu · ${[gpu.vendor, gpu.architecture].filter(Boolean).join(" ")}` : "no webgpu",
     cached: photos.size, examples: examples.size, usableExamples: blockExamples().length,
     stats: { photos: stats.photos, gpuMsPerPhoto: stats.photos ? Math.round(stats.gpuMs / stats.photos) : null,
-             requestMsPerPhoto: stats.photos ? Math.round(stats.waitMs / stats.photos) : null, prepWorkers: PREP_WORKERS }
+             requestMsPerPhoto: stats.photos ? Math.round(stats.waitMs / stats.photos) : null, prepWorkers: PREP_WORKERS,
+             photosWaitingToPrepare: pool ? pool.waiting() : 0, batchesWaitingForGpu: gpuWaiting, photosInFlight: inflight.size }
   };
 }
 

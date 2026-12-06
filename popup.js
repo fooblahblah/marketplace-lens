@@ -215,6 +215,27 @@ document.addEventListener("DOMContentLoaded", () => {
     setTimeout(quietImageCheck, 300);
   });
 
+  // ---- debug report: this tab's timings + the image engine's, to paste in a bug report
+  $("copyReport").addEventListener("click", () => {
+    const note = $("copyReportNote");
+    chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+      const tab = tabs && tabs[0];
+      const done = (page) => chrome.runtime.sendMessage({ type: "imageHealth" }, async (engine) => {
+        void chrome.runtime.lastError;
+        const report = { version: chrome.runtime.getManifest().version, time: new Date().toISOString(),
+                         ua: navigator.userAgent, page: page || "no Marketplace tab", engine: engine || null };
+        try {
+          await navigator.clipboard.writeText(JSON.stringify(report, null, 1));
+          note.textContent = "copied: paste it into the chat";
+        } catch (e) {
+          note.textContent = "couldn't copy: " + e.message;
+        }
+      });
+      if (!tab || !tab.id) return done(null);
+      chrome.tabs.sendMessage(tab.id, { type: "debugReport" }, (r) => { void chrome.runtime.lastError; done(r); });
+    });
+  });
+
   // ---- radius center ----
   refreshCenter();
   refreshRecencyStatus();

@@ -661,7 +661,33 @@
     return SHOW;
   }
 
+  // how long cards wait for their photo's verdict (Copy debug report, popup)
+  const imgTiming = { queued: new Map(), waits: [], responses: [] };
+
+  function imageTimingReport() {
+    const pct = (xs, p) => (xs.length ? xs.slice().sort((a, b) => a - b)[Math.floor((xs.length - 1) * p)] : null);
+    const waits = imgTiming.waits.map((w) => w.ms);
+    const states = {};
+    for (const v of imgVerdicts.values()) states[v.state] = (states[v.state] || 0) + 1;
+    const cards = [...document.querySelectorAll(ITEM_SEL)];
+    const onScreen = (a) => { const r = a.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; };
+    const t = now();
+    return {
+      at: t, engine: settings.imageEngine, interestsMode: settings.imageInterestsOn, learnedReady,
+      problem: imgProblem, downForMs: Math.max(0, imgDownUntil - Date.now()), loadingSinceMs: imgLoadingSince ? Date.now() - imgLoadingSince : 0,
+      verdicts: states, waitingNow: imgTiming.queued.size,
+      oldestWaitingMs: imgTiming.queued.size ? t - Math.min(...imgTiming.queued.values()) : 0,
+      cards: { total: cards.length, pending: cards.filter((a) => a.dataset.mplens === "pending").length,
+               pendingOnScreen: cards.filter((a) => a.dataset.mplens === "pending" && onScreen(a)).length,
+               shownOnScreen: cards.filter((a) => a.dataset.mplens === "show" && onScreen(a)).length },
+      waitMs: { decided: waits.length, p50: pct(waits, 0.5), p90: pct(waits, 0.9), max: pct(waits, 1) },
+      recentWaits: imgTiming.waits.slice(-40),
+      responses: imgTiming.responses.slice(-50)
+    };
+  }
+
   function queueImage(id, url, title) {
+    if (!imgTiming.queued.has(id)) imgTiming.queued.set(id, now());
     imgQueue.set(id, { id, image_url: url, title: title || "" });
     if (!imgTimer) imgTimer = setTimeout(flushImages, 15);   // batch a page update
   }
@@ -676,10 +702,23 @@
 
   function sendImages(items) {
     let settled = false;
+    const sentAt = now();
     const finish = (results, problem) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      const t = now();
+      imgTiming.responses.push({ sentAt, ms: t - sentAt, n: items.length, code: results ? null : (problem && problem.code) || "error" });
+      if (imgTiming.responses.length > 200) imgTiming.responses.shift();
+      if (results) {
+        for (const it of items) {
+          const q = imgTiming.queued.get(it.id);
+          if (q === undefined) continue;
+          imgTiming.queued.delete(it.id);
+          imgTiming.waits.push({ ms: t - q, at: t });
+        }
+        if (imgTiming.waits.length > 1000) imgTiming.waits.splice(0, imgTiming.waits.length - 1000);
+      }
       if (!results && problem && problem.code === "loading") {
         if (!imgLoadingSince) imgLoadingSince = Date.now();
         if (Date.now() - imgLoadingSince < IMG_LOADING_MAX_MS) {
@@ -1691,6 +1730,10 @@
   chrome.runtime?.onMessage?.addListener((msg, sender, sendResponse) => {
     if (msg && msg.type === "pageStatus") {
       sendResponse({ eligible: canApplyParams(), active: recencyActive() });
+    }
+    if (msg && msg.type === "debugReport") {
+      sendResponse({ url: location.pathname, sincePageLoadMs: now(), perf, image: imageTimingReport(),
+                     layout: compactInfo && { why: compactInfo.why, groups: compactInfo.groups.length } });
     }
   });
 

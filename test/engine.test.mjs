@@ -58,9 +58,12 @@ async function cards(b, sessionId) {
     let pop = await b.open(`chrome-extension://${b.extId}/popup.html`);
     await sleep(600);
     await b.ev("chrome.runtime.reload()", pop.sessionId).catch(() => {});
-    await sleep(1500);
-    pop = await b.open(`chrome-extension://${b.extId}/popup.html`);
-    await sleep(600);
+    for (let i = 0; i < 20; i++) {                     // until the extension is back
+      await sleep(500);
+      pop = await b.open(`chrome-extension://${b.extId}/popup.html`);
+      await sleep(400);
+      if (await b.ev("!!(window.chrome && chrome.storage)", pop.sessionId).catch(() => false)) break;
+    }
     await b.ev(`chrome.storage.sync.set(${JSON.stringify(SETTINGS)})
       .then(() => chrome.storage.local.set({ engineDevice: ${JSON.stringify(DEVICE)} }))`, pop.sessionId);
     // what the popup's Test does: load the model, report progress until ready
