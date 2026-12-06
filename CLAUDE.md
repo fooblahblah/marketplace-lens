@@ -72,14 +72,20 @@ of www.facebook.com and of Facebook's photo host (`test/mock-server.mjs`,
   disagreements are borderline listings where the server is arguable too.
   An adapter fitted only on Marketplace photos failed on unseen kinds (31% on
   animals); COCO + Stanford Cars fixed that. eBay product photos didn't help.
-- Speed: ~40–50 ms/photo fp32 on an Intel Arc laptop (fp16 runs but computes
-  wrong there), 4 ms on an RTX 4090, Apple silicon similar to or a bit faster
-  than the Arc; CPU (wasm) ~800 ms, so the in-browser mode requires WebGPU.
+- Speed: ~40–50 ms/photo fp32 on an Intel Arc laptop, 4 ms on an RTX 4090,
+  ~20 ms on an M4 Pro (`lab/bench.html`, Chrome 146: 24 ms single, 19 ms in
+  batches of 8); CPU (wasm) ~650–800 ms (single-threaded: the page isn't
+  cross-origin isolated), so the in-browser mode requires WebGPU.
+- fp16 and q4f16 run but compute wrong on both the Arc and the M4 Pro: on the
+  M4 Pro their embeddings are far from fp32's (and close to each other's),
+  while WebGPU fp32 matches CPU fp32 to 5 decimals. On the M4 Pro they'd only
+  save ~6 ms/photo (12.5 vs 19 ms in batches of 8).
 - The big model's int8 text half is too lossy (89% on interests).
 
 ## Open ideas (not started)
-- fp16 where it computes correctly (startup self-check against a fixed test
-  image): about half the time and download; check `lab/bench.html` on a Mac first.
+- fp16 only if a later ONNX Runtime / model export computes it correctly
+  (startup self-check against a fixed test image); it would mainly halve the
+  download, since fp32 is already fast enough.
 - Public Marketplace-like text (product titles) for the text adapter;
   motorcycle-parts / trailer photos for the photo adapter.
 - Learn interests from listings the user opens; export/import settings
