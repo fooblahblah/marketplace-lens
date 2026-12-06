@@ -224,12 +224,18 @@ document.addEventListener("DOMContentLoaded", () => {
         void chrome.runtime.lastError;
         const report = { version: chrome.runtime.getManifest().version, time: new Date().toISOString(),
                          ua: navigator.userAgent, page: page || "no Marketplace tab", engine: engine || null };
-        try {
-          await navigator.clipboard.writeText(JSON.stringify(report, null, 1));
-          note.textContent = "copied: paste it into the chat";
-        } catch (e) {
-          note.textContent = "couldn't copy: " + e.message;
-        }
+        const text = JSON.stringify(report);
+        // shown too, in case the clipboard refuses (select it and copy by hand)
+        const out = $("reportOut");
+        out.hidden = false;
+        out.value = text;
+        out.focus();
+        out.select();
+        let copied = false;
+        try { await navigator.clipboard.writeText(text); copied = true; }
+        catch (e) { try { copied = document.execCommand("copy"); } catch (e2) {} }
+        note.textContent = copied ? `copied (${(text.length / 1024).toFixed(1)} KB): paste it into the chat`
+                                  : "couldn't copy: select the text below and copy it";
       });
       if (!tab || !tab.id) return done(null);
       chrome.tabs.sendMessage(tab.id, { type: "debugReport" }, (r) => { void chrome.runtime.lastError; done(r); });
