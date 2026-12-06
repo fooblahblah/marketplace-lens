@@ -1,7 +1,6 @@
 // The image filter in this browser (engine/): no server, the model runs in
 // Chrome. Needs the test photos (python3 lab/fetch-photos.py lab/photos) and
-// vendor/ (scripts/fetch-vendor.sh). Downloads the 372 MB model into a kept
-// profile ($MPLENS_TEST_TMP/mplens-engine-profile) the first time.
+// vendor/ (scripts/fetch-vendor.sh). Downloads the 372 MB model each run.
 //   node test/engine.test.mjs
 // WebGPU in headless Chrome needs flags, e.g. on Linux:
 //   MPLENS_CHROME_ARGS="--enable-unsafe-webgpu --enable-features=Vulkan --use-angle=vulkan"
@@ -20,8 +19,7 @@ if (!existsSync(join(src, "vendor", "transformers.min.js"))) { console.error("no
 const DEVICE = process.env.MPLENS_ENGINE_DEVICE || "";
 const ARGS = (process.env.MPLENS_CHROME_ARGS || "").split(" ").filter(Boolean);
 
-// a copy of the extension at a fixed path (same extension ID, so the model
-// cached in the kept profile is found again), optionally allowed Facebook's photos
+// a copy of the extension, optionally allowed Facebook's photos
 function extensionCopy(name, allowPhotos, { noVendor = false } = {}) {
   const dir = join(tmp, name);
   rmSync(dir, { recursive: true, force: true });
@@ -50,20 +48,13 @@ async function cards(b, sessionId) {
 
 // 1. allowed to load Facebook's photos: filters with no server at all
 {
-  const b = await launch({ extension: extensionCopy("mplens-engine-ext", true), args: [...server.chromeArgs, ...ARGS],
-                           profile: join(tmp, "mplens-engine-profile") });
+  // a fresh profile each run: a kept one (to keep the model cached) can run a
+  // stale copy of the background script, which Chrome keeps while the version
+  // is unchanged; the model downloads again instead (~15 s on a fast line)
+  const b = await launch({ extension: extensionCopy("mplens-engine-ext", true), args: [...server.chromeArgs, ...ARGS] });
   try {
-    // a kept profile can run a stale copy of the background script (Chrome keeps
-    // it while the version is unchanged): reload the extension, as ↻ does
-    let pop = await b.open(`chrome-extension://${b.extId}/popup.html`);
+    const pop = await b.open(`chrome-extension://${b.extId}/popup.html`);
     await sleep(600);
-    await b.ev("chrome.runtime.reload()", pop.sessionId).catch(() => {});
-    for (let i = 0; i < 20; i++) {                     // until the extension is back
-      await sleep(500);
-      pop = await b.open(`chrome-extension://${b.extId}/popup.html`);
-      await sleep(400);
-      if (await b.ev("!!(window.chrome && chrome.storage)", pop.sessionId).catch(() => false)) break;
-    }
     await b.ev(`chrome.storage.sync.set(${JSON.stringify(SETTINGS)})
       .then(() => chrome.storage.local.set({ engineDevice: ${JSON.stringify(DEVICE)} }))`, pop.sessionId);
     // what the popup's Test does: load the model, report progress until ready
