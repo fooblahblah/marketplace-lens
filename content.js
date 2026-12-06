@@ -107,7 +107,9 @@
   // dismissal; a change rescores the page.
   let learnedCats = [];
   // Scoring waits for the first answer (or LEARNED_WAIT_MS), so a card isn't
-  // shown and then hidden once the learned categories arrive.
+  // shown and then hidden once the learned categories arrive. The last answer
+  // is kept (storage.local learnedCache), so pages after the first don't wait:
+  // they start from it and rescore only if the fresh answer differs.
   let learnedReady = false;
   const LEARNED_WAIT_MS = 1500;
   function learnedArrived() {
@@ -115,6 +117,13 @@
     learnedReady = true;
     fullPass();                                // score the cards that waited
   }
+  // the model in this browser takes a second or two to load: start it now,
+  // while Facebook is still building the feed
+  function warmModel() {
+    if (!settings.imageFilter || !inBrowser()) return;
+    try { chrome.runtime.sendMessage({ type: "imageHealth", load: true }, () => void chrome.runtime.lastError); } catch (e) {}
+  }
+
   function fetchLearned() {
     if (!settings.imageFilter) return;
     if (!learnedReady) setTimeout(learnedArrived, LEARNED_WAIT_MS);
@@ -126,6 +135,7 @@
           const keys = (list) => list.map((c) => c.key + c.prompts.length).join("|");
           const changed = keys(r.learned) !== keys(learnedCats);
           learnedCats = r.learned;
+          if (changed) chrome.storage.local.set({ learnedCache: { engine: settings.imageEngine, list: r.learned } });
           if (changed && learnedReady) { imgVerdicts.clear(); fullPass(); }
         }
         learnedArrived();
@@ -152,7 +162,7 @@
   // done, and a longer wait (the background gives up first, with a reason)
   const inBrowser = () => settings.imageEngine === "browser";
   const imgTimeoutMs = () => (inBrowser() ? 30000 : 3000);
-  const imgBatch = () => (inBrowser() ? 16 : 100);
+  const imgBatch = () => (inBrowser() ? 8 : 100);
   const IMG_RETRY_MS = 30 * 1000;
   // the model in this browser is still loading (a few seconds from its cache,
   // longer the first time it downloads): cards wait for it, asking again every
@@ -240,9 +250,14 @@
   async function loadState() {
     const [s, local] = await Promise.all([
       chrome.storage.sync.get(DEFAULTS),
-      chrome.storage.local.get(["geoCenter", "dismissed", "allowed", "ruleCache"])
+      chrome.storage.local.get(["geoCenter", "dismissed", "allowed", "ruleCache", "learnedCache"])
     ]);
     settings = { ...DEFAULTS, ...s };
+    const lc = local.learnedCache;
+    if (lc && lc.engine === settings.imageEngine && Array.isArray(lc.list)) {
+      learnedCats = lc.list;
+      learnedReady = true;
+    }
     center = local.geoCenter || null;
     dismissed = local.dismissed || {};
     allowed = local.allowed || {};
@@ -341,7 +356,7 @@
       if (changes.imageInterestsOn || changes.imageInterests) fetchLearned();
       if (changes.imageFilter) { setImgProblem(null); imgDownUntil = 0; fetchLearned(); }
       if (changes.imageServer) { imgDownUntil = 0; }
-      if (changes.imageEngine) { imgVerdicts.clear(); setImgProblem(null); imgDownUntil = 0; imgLoadingSince = 0; fetchLearned(); }
+      if (changes.imageEngine) { imgVerdicts.clear(); setImgProblem(null); imgDownUntil = 0; imgLoadingSince = 0; warmModel(); fetchLearned(); }
       if (changes.debug) syncDebug();
       settingsChanged();
       return;
@@ -578,7 +593,10 @@
     if (!d) return UNRENDERED;
     const r = evaluate(d);
     if (r.hide && r.cacheable && id) rememberRejection(id);
-    if (r.hide || r.pending) return r;
+    if (r.hide) return r;
+    // still looking up the city: check the photo meanwhile, so the card isn't
+    // waiting for one and then the other
+    if (r.pending) { imageCheck(anchor, id, d); return r; }
     return imageCheck(anchor, id, d);
   }
 
@@ -1086,24 +1104,31 @@
       const bySlot = new Map(slots.map((s) => [s.el, s]));
       const cards = slots.filter((c) => !c.ghost);
       const taken = new Set();
-      // Shown cards you've scrolled past or can see keep their slot. Cards
-      // below the screen are re-packed: if a shown card is hidden later (a
-      // city lookup that failed and was retried, a rescore), the gap on screen
-      // or below is filled by the next card from below, out of sight. Gaps
-      // you've already scrolled past are left alone, so nothing you've seen
-      // moves and nothing is pulled up behind you.
+      // Shown cards you can see keep their slot: nothing on screen moves.
+      // Shown cards above the screen, out of sight, are packed upward in
+      // reading order, so a card hidden after you scrolled past it (a late
+      // city lookup, a re-check) leaves no hole to find when you scroll back.
+      // Everything else (below the screen, still being checked, just shown)
+      // fills the free slots on screen and below first, in reading order.
       const top = scrollY - VIEW_MARGIN, bottom = scrollY + innerHeight + VIEW_MARGIN;
+      const onScreen = (s) => s.y < bottom && s.y + s.h > top;
+      const above = (s) => s.y + s.h <= top;
+      const passed = [];
       for (const c of cards) {
         const s = placed.get(c.el);
         const slot = s && bySlot.get(s);
-        if (slot && slot.y < bottom && !taken.has(s) && isShown(c.el)) taken.add(s);
+        if (slot && isShown(c.el) && onScreen(slot) && !taken.has(s)) taken.add(s);
+        else if (slot && isShown(c.el) && above(slot)) passed.push([c, slots.indexOf(slot)]);
         else placed.delete(c.el);
       }
-      // the rest (cards still being checked, or just shown) fill the free
-      // slots in reading order, so a batch never leaves holes; only
-      // placeholders shift, never a card you're looking at
-      // free slots on screen or below first; slots above the screen only if
-      // nothing else is left
+      passed.sort((a, b) => a[1] - b[1]);
+      const freeAbove = slots.filter((s) => above(s) && !taken.has(s.el));
+      passed.forEach(([c], i) => {
+        if (!freeAbove[i]) { placed.delete(c.el); return; }
+        const s = freeAbove[i].el;
+        taken.add(s);
+        placed.set(c.el, s);
+      });
       const free = slots.filter((s) => !taken.has(s.el));
       const ahead = free.filter((s) => s.y + s.h > top), behind = free.filter((s) => s.y + s.h <= top);
       const order = ahead.concat(behind);
@@ -1219,6 +1244,13 @@
   const rowWatch = new ResizeObserver(() => { markDirty("row resized"); compactIfDirty(); });
   // page-hooks.js tagged a new load marker: draw it below the last card
   document.addEventListener("mplens-marker", () => { markDirty("new load marker"); compactIfDirty(); });
+  // gaps that scroll onto the screen (above it, you scrolled back) are filled
+  // once you stop scrolling
+  let scrollTimer = null;
+  addEventListener("scroll", () => {
+    clearTimeout(scrollTimer);
+    scrollTimer = setTimeout(() => { markDirty("scroll"); compactIfDirty(); }, 150);
+  }, { passive: true });
   window.addEventListener("resize", () => { requestRepack("window resized"); compactIfDirty(); });
 
   function ensureCover(cell, reason) {
@@ -1867,6 +1899,7 @@
     }
     ready = true;
     syncDebug();
+    warmModel();
     fetchLearned();
     if (DEBUG) perf.ready = now();
     syncRootClasses();

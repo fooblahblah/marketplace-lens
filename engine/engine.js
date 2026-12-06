@@ -22,8 +22,14 @@ env.useBrowserCache = true;
 env.backends.onnx.wasm.wasmPaths = chrome.runtime.getURL("vendor/");
 
 const ALLOWED_IMAGE_HOSTS = ["fbcdn.net", "facebook.com"];
-const FETCH_TIMEOUT_MS = 6000, FETCH_CONCURRENCY = 8, MAX_IMAGE_BYTES = 8 * 1024 * 1024;
-const BATCH = 16;
+const FETCH_TIMEOUT_MS = 6000, MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+// photos go to the graphics chip in batches of this many, each as soon as its
+// photos are ready (smaller batches: the first cards are decided sooner)
+const BATCH = 8;
+// photos are fetched and prepared (decode + resize, ~15 ms each) by workers,
+// first come first served, so the cards Facebook added first (on screen) go first
+const PREP_WORKERS = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 4) - 1));
+const PREP_PER_WORKER = 3;              // in flight per worker: fetches overlap, preparing doesn't
 const MAX_PHOTOS = 20000;                   // photos remembered (~4.6 KB each)
 const LOAD_WAIT_MS = 12000;                 // a request waits this long for the model, then says "loading"
 
@@ -233,13 +239,54 @@ async function fetchPrepared(url) {
   }
 }
 
-async function mapLimit(list, limit, fn) {
-  const out = new Array(list.length);
-  let next = 0;
-  await Promise.all(Array.from({ length: Math.min(limit, list.length) }, async () => {
-    while (next < list.length) { const i = next++; out[i] = await fn(list[i], i); }
-  }));
-  return out;
+// url -> 224x224 RGB or null, through the worker pool (on this thread if
+// workers can't start)
+let pool = null;
+function prepPool() {
+  if (pool) return pool;
+  const workers = [], queue = [], pending = new Map();
+  let seq = 0, broken = false;
+  const fallback = () => {
+    broken = true;
+    for (const [, t] of pending) fetchPrepared(t.url).then(t.resolve);
+    pending.clear();
+    for (const t of queue.splice(0)) fetchPrepared(t.url).then(t.resolve);
+  };
+  const pump = () => {
+    while (queue.length && workers.length && !broken) {
+      const w = workers.reduce((a, b) => (b.busy < a.busy ? b : a));
+      if (w.busy >= PREP_PER_WORKER) return;
+      const t = queue.shift();
+      w.busy++;
+      pending.set(t.id, t);
+      w.postMessage({ id: t.id, url: t.url });
+    }
+  };
+  try {
+    for (let i = 0; i < PREP_WORKERS; i++) {
+      const w = new Worker(new URL("./prep-worker.js", import.meta.url), { type: "module" });
+      w.busy = 0;
+      w.onmessage = ({ data }) => {
+        w.busy--;
+        const t = pending.get(data.id);
+        pending.delete(data.id);
+        if (data.error) console.warn("mplens engine: image failed", t && t.url, data.error);
+        if (t) t.resolve(data.rgb || null);
+        pump();
+      };
+      w.onerror = (e) => { console.warn("mplens engine: photo worker failed", e.message); fallback(); };
+      workers.push(w);
+    }
+  } catch (e) {
+    broken = true;
+  }
+  pool = {
+    prep(url) {
+      if (broken) return fetchPrepared(url);
+      return new Promise((resolve) => { queue.push({ id: ++seq, url, resolve }); pump(); });
+    }
+  };
+  return pool;
 }
 
 let gpuQueue = Promise.resolve();          // one model call at a time
@@ -250,7 +297,7 @@ function onGpu(fn) {
 }
 
 const inflight = new Map();                // id -> Promise<Float32Array|null>
-const stats = { photos: 0, fetchMs: 0, embedMs: 0 };
+const stats = { photos: 0, gpuMs: 0, waitMs: 0 };   // waitMs: from request to verdict-ready, per photo
 
 // big-space vector per item id, fetching and embedding the ones not stored
 async function ensure(items, forced) {
@@ -262,37 +309,57 @@ async function ensure(items, forced) {
     else if (!todo.some((t) => t.id === it.id)) todo.push(it);
   }
   if (todo.length) {
-    const model = await waitForVision(forced);
-    let resolveAll;
-    const done = new Promise((r) => { resolveAll = r; });
+    // photos are fetched and prepared while the model is still loading
+    const modelReady = waitForVision(forced);
+    modelReady.catch(() => {});
+    // a request for a photo already on its way waits for it, and fails the
+    // same way (e.g. "loading") rather than as "no image"
+    let settle;
+    const done = new Promise((resolve, reject) => { settle = { resolve, reject }; });
     const results = new Map();
-    for (const it of todo) inflight.set(it.id, done.then(() => results.get(it.id) || null));
+    for (const it of todo) {
+      const p = done.then(() => results.get(it.id) || null);
+      p.catch(() => {});
+      inflight.set(it.id, p);
+    }
     try {
-      let t0 = performance.now();
-      const prepared = await mapLimit(todo, FETCH_CONCURRENCY, (it) => fetchPrepared(it.image_url));
-      stats.fetchMs += performance.now() - t0;
-      const ok = todo.map((it, i) => [it, prepared[i]]).filter(([, p]) => p);
+      const t0 = performance.now();
       const fresh = [];
-      for (let i = 0; i < ok.length; i += BATCH) {
-        const chunk = ok.slice(i, i + BATCH);
-        t0 = performance.now();
-        const { pooler_output } = await onGpu(() => model({
-          pixel_values: new Tensor("float32", pixelData(chunk.map(([, p]) => p)), [chunk.length, 3, SIZE, SIZE])
-        }));
-        stats.embedMs += performance.now() - t0;
+      // each batch: prepare its photos, then (in turn) the graphics chip; the
+      // next batch's photos are prepared meanwhile
+      const batches = [];
+      for (let i = 0; i < todo.length; i += BATCH) batches.push(todo.slice(i, i + BATCH));
+      await Promise.all(batches.map(async (batch) => {
+        const prepared = await Promise.all(batch.map((it) => (allowedImageUrl(it.image_url) ? prepPool().prep(it.image_url) : null)));
+        const ok = batch.map((it, i) => [it, prepared[i]]).filter(([, p]) => p);
+        if (!ok.length) return;
+        const model = await modelReady;
+        const { pooler_output } = await onGpu(async () => {
+          const g0 = performance.now();
+          const out = await model({
+            pixel_values: new Tensor("float32", pixelData(ok.map(([, p]) => p)), [ok.length, 3, SIZE, SIZE])
+          });
+          stats.gpuMs += performance.now() - g0;
+          return out;
+        });
         const dim = pooler_output.dims[1];
-        chunk.forEach(([it], k) => {
+        ok.forEach(([it], k) => {
           const v = adapt(W, Wb, normalize(pooler_output.data.subarray(k * dim, (k + 1) * dim)));
           results.set(it.id, v);
           out.set(it.id, v);
           fresh.push([it.id, { v, t: Date.now(), title: (it.title || "").slice(0, 200) }]);
         });
         pooler_output.dispose?.();
-      }
+      }));
+      await modelReady;                     // say "loading" even if no photo could be fetched
       stats.photos += fresh.length;
+      stats.waitMs += (performance.now() - t0) * fresh.length;
       if (fresh.length) await rememberPhotos(fresh);
+      settle.resolve();
+    } catch (e) {
+      settle.reject(e);
+      throw e;
     } finally {
-      resolveAll();
       for (const it of todo) inflight.delete(it.id);
     }
   }
@@ -421,58 +488,65 @@ async function removeExamples({ ids, all }) {
   return { removed: gone.length };
 }
 
-// categories learned from dismissals: see compute_learned in server/app.py
+// categories learned from dismissals: see compute_learned in server/app.py.
+// Runs on every page load and dismissal over every stored photo (up to
+// MAX_PHOTOS), so per-photo work is remembered: each photo's closest subject
+// (never changes) and whether your descriptions hide it (until they change).
+const subjectOf = new Map();               // photo id -> subject index
+let hiddenBy = { key: null, ids: new Map() };   // photo id -> hidden by your descriptions
+
 async function learned({ prompts = [], interests = [], threshold = 0.5 }) {
   await loadShipped();
   await openStore();
   const ids = [...photos.keys()];
   if (!ids.length) return { learned: [], photos: 0, examples: 0 };
-  const X = ids.map((id) => photos.get(id).v);
-  const blockIds = new Set(blockExamples().map((e) => e.id));
-  const dismissed = ids.map((id) => blockIds.has(id));
-  const hidden = new Array(ids.length).fill(false);
-  if (prompts.length) {
-    const t = await embedTexts(prompts), n = await neutralsFor(t, null, meta.neutralOverlap);
-    X.forEach((v, i) => { if (blockShare(t, n, v)[0] >= threshold) hidden[i] = true; });
-  }
-  if (interests.length) {
-    const t = await embedTexts(interests), n = await neutralsFor(t, null, meta.interestOverlap);
-    X.forEach((v, i) => { if (blockShare(t, n, v)[0] < threshold) hidden[i] = true; });
-  }
-  const kept = ids.map((_, i) => !dismissed[i] && !hidden[i]);
   const subjects = meta.subjects.flatMap(([g, ss]) => ss.map((s) => [g, s]));
   const V = await embedTexts(subjects.map(([, s]) => "a photo of " + s));
-  const label = X.map((v) => {
-    let best = 0, bs = -2;
-    V.forEach((t, j) => { const s = dot(t, v); if (s > bs) { bs = s; best = j; } });
-    return best;
-  });
-  const evidence = (mask) => {
-    let d = 0, k = 0;
-    mask.forEach((m, i) => { if (m) { if (dismissed[i]) d++; if (kept[i]) k++; } });
-    return [d, k, d >= meta.learnMinDismissed && d / Math.max(1, d + k) >= meta.learnMinShare];
-  };
+  const key = JSON.stringify([prompts, interests, threshold]);
+  if (hiddenBy.key !== key) hiddenBy = { key, ids: new Map() };
+  let t = null, n = null, wt = null, wn = null;
+  if (prompts.length) { t = await embedTexts(prompts); n = await neutralsFor(t, null, meta.neutralOverlap); }
+  if (interests.length) { wt = await embedTexts(interests); wn = await neutralsFor(wt, null, meta.interestOverlap); }
+
+  const blockIds = new Set(blockExamples().map((e) => e.id));
+  const dismissedN = new Array(subjects.length).fill(0), keptN = new Array(subjects.length).fill(0);
+  for (const id of ids) {
+    const v = photos.get(id).v;
+    let si = subjectOf.get(id);
+    if (si === undefined) {
+      let bs = -2;
+      V.forEach((sv, j) => { const d = dot(sv, v); if (d > bs) { bs = d; si = j; } });
+      subjectOf.set(id, si);
+    }
+    if (blockIds.has(id)) { dismissedN[si]++; continue; }
+    let hidden = hiddenBy.ids.get(id);
+    if (hidden === undefined) {
+      hidden = (t && blockShare(t, n, v)[0] >= threshold) || (wt && blockShare(wt, wn, v)[0] < threshold) || false;
+      hiddenBy.ids.set(id, hidden);
+    }
+    if (!hidden) keptN[si]++;
+  }
+  const qualifies = (d, k) => d >= meta.learnMinDismissed && d / Math.max(1, d + k) >= meta.learnMinShare;
   const out = [];
   let start = 0;
   for (const [g, ss] of meta.subjects) {
     const idx = ss.map((_, k) => start + k);
     start += ss.length;
     if (g) {
-      const [d, k, ok] = evidence(label.map((l) => idx.includes(l)));
-      if (ok) {
+      const d = idx.reduce((a, i) => a + dismissedN[i], 0), k = idx.reduce((a, i) => a + keptN[i], 0);
+      if (qualifies(d, k)) {
         out.push({ key: "group:" + g, label: g, dismissed: d, kept: k, prompts: ss.map((s) => "a photo of " + s) });
         continue;
       }
     }
     for (const i of idx) {
-      const [d, k, ok] = evidence(label.map((l) => l === i));
-      if (ok) {
+      if (qualifies(dismissedN[i], keptN[i])) {
         const s = subjects[i][1];
-        out.push({ key: "subject:" + s, label: s, dismissed: d, kept: k, prompts: ["a photo of " + s] });
+        out.push({ key: "subject:" + s, label: s, dismissed: dismissedN[i], kept: keptN[i], prompts: ["a photo of " + s] });
       }
     }
   }
-  return { learned: out, photos: ids.length, examples: dismissed.filter(Boolean).length };
+  return { learned: out, photos: ids.length, examples: blockIds.size };
 }
 
 // load: start loading the image model (the popup's Test button) without waiting
@@ -497,8 +571,8 @@ async function health({ load = false } = {}, forced) {
     model: "SigLIP 2 base + adapter (in this browser)",
     device: device === "wasm" ? "cpu (wasm)" : gpu ? `webgpu · ${[gpu.vendor, gpu.architecture].filter(Boolean).join(" ")}` : "no webgpu",
     cached: photos.size, examples: examples.size, usableExamples: blockExamples().length,
-    stats: { photos: stats.photos, fetchMsPerPhoto: stats.photos ? Math.round(stats.fetchMs / stats.photos) : null,
-             embedMsPerPhoto: stats.photos ? Math.round(stats.embedMs / stats.photos) : null }
+    stats: { photos: stats.photos, gpuMsPerPhoto: stats.photos ? Math.round(stats.gpuMs / stats.photos) : null,
+             requestMsPerPhoto: stats.photos ? Math.round(stats.waitMs / stats.photos) : null, prepWorkers: PREP_WORKERS }
   };
 }
 

@@ -1,7 +1,9 @@
 // When a listing that's already showing gets hidden later:
 //  A) on screen: nothing else on screen moves, and the gap is filled by a
 //     listing from below;
-//  B) scrolled past: nothing on screen moves, and that gap is left alone.
+//  B) scrolled past: nothing on screen moves, and the cards above the screen
+//     close the gap out of sight;
+//  C) scrolling back to the top shows no gaps.
 import { resolve } from "node:path";
 import { launch, sleep } from "./cdp.mjs";
 import { startMockServer } from "./mock-server.mjs";
@@ -43,7 +45,18 @@ try {
   const movedB = Object.keys(before).filter((id) => id !== past && before[id][2] && after[id] &&
     (after[id][0] !== before[id][0] || after[id][1] !== before[id][1]));
   check(movedB.length === 0, `B: nothing on screen moved (${movedB.join(", ") || "none"})`);
-  check(at(after, pastSlot[0], pastSlot[1]).length === 0, "B: the gap you scrolled past was left alone");
+  const closer = at(after, pastSlot[0], pastSlot[1]);
+  check(closer.length === 1 && !before[closer[0]][2], `B: the gap you scrolled past was closed out of sight (${closer.join(", ") || "empty"})`);
+
+  // C: back to the top: the rows on screen are full
+  await b.ev("scrollTo(0, 0)", page.sessionId);
+  await sleep(700);
+  const top = await b.ev(POS, page.sessionId);
+  const rows = {};
+  for (const [, [, y, vis]] of Object.entries(top)) if (vis) rows[y] = (rows[y] || 0) + 1;
+  const ys = Object.keys(rows).map(Number).sort((a, b) => a - b);
+  const full = ys.slice(0, 2).every((y) => rows[y] === 5);
+  check(full, `C: back at the top, no gaps (cards per row on screen: ${ys.map((y) => rows[y]).join(", ")})`);
 } catch (e) {
   console.error("FAILED:", e.message); failures++;
 } finally {
