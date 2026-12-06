@@ -170,7 +170,8 @@ function relay(promise, sendResponse) {
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === "imageScore") {
-    return relay(imageRequest("/score", { items: msg.items, prompts: msg.prompts, threshold: msg.threshold }, 2800), sendResponse);
+    return relay(imageRequest("/score", { items: msg.items, prompts: msg.prompts, interests: msg.interests || [],
+                                          threshold: msg.threshold }, 2800), sendResponse);
   }
   if (msg.type === "imageExampleAdd") {
     return relay(imageRequest("/examples", { items: msg.items }, 8000), sendResponse);
@@ -182,8 +183,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === "imageLearned") {
     // learned categories are judged against the descriptions you chose (never
     // the learned ones), so they don't feed themselves
-    return relay(chrome.storage.sync.get({ imageCategories: ["posing"], imagePrompts: [], imageThreshold: 0.5 })
+    return relay(chrome.storage.sync.get({ imageCategories: ["posing"], imagePrompts: [], imageThreshold: 0.5,
+                                           imageInterestsOn: false, imageInterests: [] })
       .then((s) => imageRequest("/learned", { prompts: globalThis.mplensChosenPrompts(s).list,
+                                              interests: s.imageInterestsOn ? s.imageInterests : [],
                                               threshold: s.imageThreshold }, 8000)), sendResponse);
   }
   if (msg.type === "imageHealth") {

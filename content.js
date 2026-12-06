@@ -47,6 +47,15 @@
     imagePrompts: [],      // your own extra descriptions
     imageLearn: true,      // apply categories learned from your dismissals
     imageLearnedOff: [],   // learned categories you switched off (keys)
+    // "show only" mode: a listing's photo must also match one of these
+    imageInterestsOn: false,
+    imageInterests: [
+      "a photo of a dirt bike or motorcycle",
+      "a photo of a mountain bike or e-bike",
+      "a photo of bicycle or motorcycle parts",
+      "a photo of a pickup truck or off-road vehicle",
+      "a photo of riding gear or a helmet"
+    ],
     imageThreshold: 0.5,   // hide when blockShare >= this
     imageSimilarity: 0.9   // hide when this similar to a dismissed listing
   };
@@ -311,7 +320,9 @@
         settings[k] = changes[k].newValue ?? DEFAULTS[k];
       }
       if (changes.imagePrompts || changes.imageCategories || changes.imageFilter ||
-          changes.imageLearn || changes.imageLearnedOff) imgVerdicts.clear();
+          changes.imageLearn || changes.imageLearnedOff ||
+          changes.imageInterestsOn || changes.imageInterests) imgVerdicts.clear();
+      if (changes.imageInterestsOn || changes.imageInterests) fetchLearned();
       if (changes.imageFilter) { setImgProblem(null); imgDownUntil = 0; fetchLearned(); }
       if (changes.imageServer) { imgDownUntil = 0; }
       if (changes.debug) syncDebug();
@@ -603,6 +614,10 @@
     if (res.similarity != null && res.similarity >= settings.imageSimilarity) {
       return { hide: true, reason: "image-similar" };
     }
+    // "show only" mode: hide anything whose photo isn't one of your interests
+    if (settings.imageInterestsOn && res.interestShare != null && res.interestShare < settings.imageThreshold) {
+      return { hide: true, reason: "not-interest" };
+    }
     return SHOW;
   }
 
@@ -641,6 +656,7 @@
     const timer = setTimeout(() => finish(null, { code: "slow", message: "the image service is too slow to answer" }), IMG_TIMEOUT_MS);
     try {
       chrome.runtime.sendMessage({ type: "imageScore", items, prompts: imagePromptList().list,
+                                   interests: activeInterests(),
                                    threshold: settings.imageThreshold }, (resp) => {
         if (chrome.runtime.lastError || !resp) finish(null, { code: "error", message: "the extension's background didn't answer" });
         else if (resp.error) finish(null, { code: resp.code, message: resp.error });
@@ -649,6 +665,10 @@
     } catch (e) {
       finish(null, { code: "error", message: "the extension was reloaded: reload this page" });
     }
+  }
+
+  function activeInterests() {
+    return settings.imageInterestsOn ? (settings.imageInterests || []) : [];
   }
 
   function reprocessIds(ids) {
@@ -852,7 +872,8 @@
     "location-block": "location", "location-allow": "location", "keyword-exclude": "keyword",
     "keyword-include": "keyword", "price": "price", "radius": "distance",
     "geocode-miss": "unknown place", "sponsored": "ad", "ad": "ad",
-    "image-match": "photo match", "image-similar": "like one you dismissed"
+    "image-match": "photo match", "image-similar": "like one you dismissed",
+    "not-interest": "not one of your interests"
   };
   function reasonLabel(reason) {
     const [base, cat] = (reason || "").split(":");

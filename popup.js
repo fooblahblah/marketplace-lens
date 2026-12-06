@@ -27,6 +27,14 @@ const DEFAULTS = {
   imagePrompts: [],
   imageLearn: true,
   imageLearnedOff: [],
+  imageInterestsOn: false,
+  imageInterests: [
+    "a photo of a dirt bike or motorcycle",
+    "a photo of a mountain bike or e-bike",
+    "a photo of bicycle or motorcycle parts",
+    "a photo of a pickup truck or off-road vehicle",
+    "a photo of riding gear or a helmet"
+  ],
   imageThreshold: 0.5,
   imageSimilarity: 0.9,
   imageServer: ""
@@ -41,14 +49,14 @@ const LIST_FIELDS = [
 const BOOL_FIELDS = [
   "enabled", "hideUnknownLocation", "hideShipped", "showBadge", "debug",
   "radiusEnabled", "sortNewest", "localPickupOnly", "steerFb", "tidyGrid",
-  "showDismiss", "hideSponsored", "imageFilter", "imageLearn"
+  "showDismiss", "hideSponsored", "imageFilter", "imageLearn", "imageInterestsOn"
 ];
 const NUM_FIELDS = ["priceMin", "priceMax", "radiusMiles", "imageThreshold", "imageSimilarity"];
 const SELECT_FIELDS = ["recency"];          // numeric values
 const CHOICE_FIELDS = ["hideStyle"];        // string values
 const TEXT_FIELDS = ["imageServer"];
 // one prompt per line, case and commas kept (unlike the keyword lists)
-const LINE_FIELDS = ["imagePrompts"];
+const LINE_FIELDS = ["imagePrompts", "imageInterests"];
 // the image descriptions shipped before categories existed (now the "posing" preset)
 const OLD_DEFAULT_PROMPTS = [
   "a photo of a woman posing in lingerie or underwear",

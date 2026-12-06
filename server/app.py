@@ -310,7 +310,8 @@ class Item(BaseModel):
 class ScoreRequest(BaseModel):
     items: list[Item] = Field(max_length=200)
     prompts: list[str] = Field(default=[], max_length=80)     # what to block
-    threshold: float | None = None   # the extension's "match at least" (for /learned)
+    interests: list[str] = Field(default=[], max_length=40)   # "show only" mode: what to keep
+    threshold: float | None = None
     neutral: list[str] | None = Field(default=None, max_length=100)  # None = NEUTRAL_PROMPTS
 
 
@@ -377,6 +378,9 @@ async def score(req: ScoreRequest, _: None = Depends(check_token)):
     vecs = await ensure_embeddings(req.items, stats)
     text = e.embed_texts(req.prompts) if req.prompts else None
     neutral = neutrals_for(e, text, req.neutral)
+    # interests are scored the same way, against their own everyday subjects
+    want = e.embed_texts(req.interests) if req.interests else None
+    want_neutral = neutrals_for(e, want, req.neutral) if want is not None else None
     examples = store.example_matrix
 
     results = []
@@ -391,6 +395,10 @@ async def score(req: ScoreRequest, _: None = Depends(check_token)):
             r["blockShare"] = round(share, 4)
             r["prompt"] = i
             r["promptProb"] = round(float(e.prompt_probs(text[i:i + 1], v)[0]), 4)
+        if want is not None:
+            share, i = e.block_share(want, want_neutral, v)
+            r["interestShare"] = round(share, 4)
+            r["interest"] = i
         if examples is not None:
             sims = examples @ v
             j = int(np.argmax(sims))
@@ -418,6 +426,7 @@ def neutrals_for(e: "Embedder", text: np.ndarray | None, custom: list[str] | Non
 
 class LearnRequest(BaseModel):
     prompts: list[str] = Field(default=[], max_length=80)   # the descriptions you chose
+    interests: list[str] = Field(default=[], max_length=40) # "show only" mode, if on
     threshold: float = 0.5
 
 
@@ -426,7 +435,7 @@ async def learned(req: LearnRequest, _: None = Depends(check_token)):
     """Categories learned from your dismissals (see SUBJECTS). Photos your
     chosen descriptions already hide don't count as kept; learned categories
     are never part of `prompts`, so they can't feed themselves."""
-    return await asyncio.to_thread(compute_learned, req.prompts, req.threshold)
+    return await asyncio.to_thread(compute_learned, req.prompts, req.threshold, req.interests)
 
 
 @app.get("/learned")
@@ -434,7 +443,7 @@ async def learned_plain(_: None = Depends(check_token)):
     return await asyncio.to_thread(compute_learned, [], 0.5)
 
 
-def compute_learned(prompts: list[str], threshold: float) -> dict:
+def compute_learned(prompts: list[str], threshold: float, interests: list[str] | None = None) -> dict:
     store: Store = state["store"]
     e: Embedder = state["embedder"]
     with store.lock:
@@ -450,6 +459,9 @@ def compute_learned(prompts: list[str], threshold: float) -> dict:
     if prompts:
         text = e.embed_texts(prompts)
         hidden = e.block_shares(text, neutrals_for(e, text), X) >= threshold
+    if interests:                      # "show only" mode hides the rest
+        want = e.embed_texts(interests)
+        hidden |= e.block_shares(want, neutrals_for(e, want), X) < threshold
     kept = ~dismissed & ~hidden
 
     subjects = [(g, s) for g, ss in SUBJECTS for s in ss]
