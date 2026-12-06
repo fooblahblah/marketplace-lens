@@ -189,25 +189,41 @@ async function runtimePresent() {
 const NO_RECEIVER = /Receiving end does not exist|Could not establish connection/i;
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
-// Send to the offscreen page, giving it a few seconds to start listening (it
-// loads the model runtime first). If it never does, say why.
-async function sendToEngine(msg) {
-  let restarted = false;
-  for (const deadline = Date.now() + 6000; ;) {
-    try {
-      return await chrome.runtime.sendMessage(msg);
-    } catch (e) {
-      if (!NO_RECEIVER.test(String(e && e.message || e))) throw e;
-      if (Date.now() < deadline) { await wait(250); continue; }
-      if (!(await runtimePresent())) {
-        throw new ServiceError("no-runtime", "the model runtime (vendor/) is missing from the extension's folder");
+// The offscreen page, started once and shared by every request: it answers
+// "ping" as soon as it's listening (it loads the model runtime afterwards).
+// Each request used to restart a page that hadn't answered yet, so concurrent
+// requests kept closing each other's half-loaded page (27 s before the first
+// photo was checked after an extension reload).
+let engineUp = null;
+function engineReady() {
+  engineUp ??= (async () => {
+    await ensureOffscreen();
+    for (const deadline = Date.now() + 15000; ;) {
+      try {
+        const r = await chrome.runtime.sendMessage({ target: "mplens-engine", op: "ping" });
+        if (r && r.ok) return;
+      } catch (e) {
+        if (!NO_RECEIVER.test(String((e && e.message) || e))) throw e;
       }
-      if (restarted) throw new ServiceError("error", "the image model's page didn't start (its errors are on chrome://extensions)");
-      // the page may have crashed: start a fresh one, once
-      restarted = true;
-      await chrome.offscreen.closeDocument().catch(() => {});
-      await ensureOffscreen();
+      if (Date.now() > deadline) {
+        throw new ServiceError("error", "the image model's page didn't start (its errors are on chrome://extensions)");
+      }
+      await wait(100);
     }
+  })().catch((e) => { engineUp = null; throw e; });
+  return engineUp;
+}
+
+async function sendToEngine(msg) {
+  await engineReady();
+  try {
+    return await chrome.runtime.sendMessage(msg);
+  } catch (e) {
+    if (!NO_RECEIVER.test(String((e && e.message) || e))) throw e;
+    // the page was closed or crashed since: start it again, once
+    engineUp = null;
+    await engineReady();
+    return chrome.runtime.sendMessage(msg);
   }
 }
 
@@ -239,7 +255,7 @@ const IMAGE_OPS = {
   addExamples: ["/examples", 8000, 25000],
   removeExamples: ["/examples/remove", 8000, 8000],
   learned: ["/learned", 8000, 15000],
-  health: ["/health", 5000, 8000]
+  health: ["/health", 5000, 20000]
 };
 
 async function imageCall(op, body) {
