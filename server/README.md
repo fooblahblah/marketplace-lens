@@ -27,8 +27,8 @@ scripts/server.sh logs     # last log lines (logs -f to follow)
 scripts/server.sh health
 ```
 
-The target defaults to `user@192.168.1.50`, deployed to
-`~/workspace/marketplace-lens-server`; override with `MPLENS_HOST`.
+Set the target with `MPLENS_HOST=user@host`, in the environment or in
+`scripts/local.env` (gitignored); it's deployed to `~/workspace/marketplace-lens-server`.
 
 ## Hardware
 

@@ -5,13 +5,15 @@
 #   scripts/server.sh stop     stop it
 #   scripts/server.sh logs     show the last log lines (logs -f to follow)
 #   scripts/server.sh health   call /health
-# MPLENS_HOST (default user@192.168.1.50) and MPLENS_PORT (default 8000)
-# override the target. The token is read from server/.env (MPLENS_TOKEN=...).
+# The GPU box: MPLENS_HOST (user@host, for ssh), set in the environment or in
+# scripts/local.env (gitignored), e.g. MPLENS_HOST=me@192.168.1.50.
+# MPLENS_PORT (default 8000). The token is read from server/.env (MPLENS_TOKEN=...).
 set -euo pipefail
-HOST="${MPLENS_HOST:-user@192.168.1.50}"
+HERE="$(cd "$(dirname "$0")/.." && pwd)"
+[ -f "$HERE/scripts/local.env" ] && . "$HERE/scripts/local.env"
+HOST="${MPLENS_HOST:?set MPLENS_HOST=user@host (or put it in scripts/local.env)}"
 PORT="${MPLENS_PORT:-8000}"
 REMOTE_DIR="workspace/marketplace-lens-server"
-HERE="$(cd "$(dirname "$0")/.." && pwd)"
 TOKEN="$(sed -n 's/^MPLENS_TOKEN=//p' "$HERE/server/.env" 2>/dev/null || true)"
 
 remote() { ssh -o BatchMode=yes "$HOST" bash -s; }   # remote login shell is fish

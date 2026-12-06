@@ -3,15 +3,16 @@
 # Needed when the built-in descriptions (image-categories.js, the default
 # interests in popup.js) or the service's everyday subjects change.
 #
-#   scripts/export-browser-model.sh [user@host]
+#   scripts/export-browser-model.sh [user@host]   (default MPLENS_HOST, see scripts/server.sh)
 #
 # The box needs the service checkout (scripts/server.sh deploy) for its Python
 # environment, and the public photo sets in $WORK (COCO val2017 + captions,
 # Stanford Cars: server/fetch_public_photos.py).
 set -euo pipefail
-HOST="${1:-${MPLENS_GPU_HOST:-user@192.168.1.50}}"
-WORK="${MPLENS_EXPORT_DIR:-workspace/marketplace-lens-probe}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+[ -f "$ROOT/scripts/local.env" ] && . "$ROOT/scripts/local.env"
+HOST="${1:-${MPLENS_HOST:?give user@host, or set MPLENS_HOST (scripts/local.env)}}"
+WORK="${MPLENS_EXPORT_DIR:-workspace/marketplace-lens-probe}"
 cd "$ROOT"
 
 node -e '
