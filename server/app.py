@@ -50,7 +50,8 @@ ALLOWED_IMAGE_HOSTS = ("fbcdn.net", "facebook.com")
 # Everyday Marketplace subjects. The block prompts are scored *against* these:
 # a thumbnail's blockShare is how much of its match goes to the block prompts.
 NEUTRAL_PROMPTS = [
-    "a photo of a car or truck", "a photo of a motorcycle or dirt bike", "a photo of a bicycle",
+    "a photo of a car", "a photo of a pickup truck", "a photo of an suv or jeep",
+    "a photo of a motorcycle or dirt bike", "a photo of a bicycle",
     "a photo of furniture", "a photo of a house or apartment interior", "a photo of tools",
     "a photo of electronics", "a photo of a vehicle part", "a photo of sports equipment",
     "a photo of a dog or cat", "a photo of clothing on a hanger or laid flat", "a photo of shoes",
@@ -60,11 +61,19 @@ NEUTRAL_PROMPTS = [
 ]
 
 # An everyday subject that means the same as one of your descriptions would
-# compete with it ("a dog or cat" vs "a dog, cat or other pet") and split
-# its share, so it's left out. Text-to-text similarity in SigLIP is compressed
-# (unrelated subjects score 0.6-0.8): measured, real overlaps score 0.85-0.94,
-# merely related ones (a trailer vs a cabin, a man vs a woman) 0.81-0.83.
-NEUTRAL_OVERLAP = 0.85
+# compete with it ("a dog or cat" vs "a dog, cat or other pet") and split its
+# share, so it's left out. Text-to-text similarity in SigLIP is compressed
+# (unrelated subjects score 0.6-0.8), and subjects are dropped for the whole
+# list of descriptions at once, so the cut-off matters:
+#  - block descriptions drop only near-identical subjects (>= 0.90): at 0.85,
+#    "a woman posing with a car, truck or van" dropped "a car or truck" and
+#    every car and pickup was then counted towards the car descriptions
+#    (measured: 16 of 49 pickups hidden; at 0.90 with split car subjects, 0);
+#  - interests drop close subjects too (>= 0.85): "a mountain bike" must not
+#    compete with "a bicycle" (measured: 150 of 151 mountain bikes kept at
+#    0.85, 54 at 0.87).
+NEUTRAL_OVERLAP = 0.90
+INTEREST_OVERLAP = 0.85
 
 
 # ---------- learning categories from dismissals ----------
@@ -380,7 +389,7 @@ async def score(req: ScoreRequest, _: None = Depends(check_token)):
     neutral = neutrals_for(e, text, req.neutral)
     # interests are scored the same way, against their own everyday subjects
     want = e.embed_texts(req.interests) if req.interests else None
-    want_neutral = neutrals_for(e, want, req.neutral) if want is not None else None
+    want_neutral = neutrals_for(e, want, req.neutral, INTEREST_OVERLAP) if want is not None else None
     examples = store.example_matrix
 
     results = []
@@ -414,12 +423,13 @@ async def score(req: ScoreRequest, _: None = Depends(check_token)):
     return {"results": results, "ms": round(ms), "examples": len(store.example_ids)}
 
 
-def neutrals_for(e: "Embedder", text: np.ndarray | None, custom: list[str] | None = None) -> np.ndarray:
+def neutrals_for(e: "Embedder", text: np.ndarray | None, custom: list[str] | None = None,
+                 cut: float = NEUTRAL_OVERLAP) -> np.ndarray:
     """Everyday subjects to compare against, minus any that mean the same as
-    one of the block descriptions."""
+    one of the descriptions (similarity >= cut)."""
     neutral = e.embed_texts(custom if custom is not None else NEUTRAL_PROMPTS)
     if text is not None:
-        keep = (neutral @ text.T).max(axis=1) < NEUTRAL_OVERLAP
+        keep = (neutral @ text.T).max(axis=1) < cut
         neutral = neutral[keep] if keep.any() else neutral
     return neutral
 
@@ -461,7 +471,7 @@ def compute_learned(prompts: list[str], threshold: float, interests: list[str] |
         hidden = e.block_shares(text, neutrals_for(e, text), X) >= threshold
     if interests:                      # "show only" mode hides the rest
         want = e.embed_texts(interests)
-        hidden |= e.block_shares(want, neutrals_for(e, want), X) < threshold
+        hidden |= e.block_shares(want, neutrals_for(e, want, cut=INTEREST_OVERLAP), X) < threshold
     kept = ~dismissed & ~hidden
 
     subjects = [(g, s) for g, ss in SUBJECTS for s in ss]
