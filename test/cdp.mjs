@@ -9,7 +9,7 @@ import { join } from "node:path";
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export async function launch({ extension, chrome = "/usr/bin/google-chrome-stable", args = [] } = {}) {
+export async function launch({ extension, chrome = process.env.MPLENS_CHROME || "/usr/bin/google-chrome-stable", args = [] } = {}) {
   const profile = mkdtempSync(join(process.env.MPLENS_TEST_TMP || tmpdir(), "mplens-chrome-"));
   const proc = spawn(chrome, [
     "--headless=new", "--remote-debugging-pipe", "--enable-unsafe-extension-debugging",
