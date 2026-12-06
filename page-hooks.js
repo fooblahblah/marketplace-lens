@@ -14,8 +14,9 @@
  *
  * In debug mode (popup → Display → Debug mode) it also records, for the debug
  * report: every observer the page creates (rootMargin, what it watches, when
- * it fires), each batch of new listings, listings removed, and scroll
- * listeners. Recording starts when content.js sends "mplens-probe-on" (the
+ * it fires), each batch of new listings, listings removed, scroll listeners,
+ * and the timing of the page's GraphQL requests (start, duration, query name:
+ * how long Facebook takes to deliver the next listings). Recording starts when content.js sends "mplens-probe-on" (the
  * extension's settings can't be read this early, and Facebook clears its own
  * localStorage, so no flag can live there). content.js asks for the summary
  * with "mplens-probe-request" and reads it from <html data-mplens-probe>.
@@ -106,6 +107,43 @@
     return nativeAdd.call(this, type, listener, options);
   };
 
+  // the page's GraphQL requests: when each starts and how long it takes
+  const net = [];
+  function queryName(body) {
+    try {
+      if (body instanceof FormData) return String(body.get("fb_api_req_friendly_name") || "");
+      const s = body instanceof URLSearchParams ? body.toString() : typeof body === "string" ? body : "";
+      const m = /fb_api_req_friendly_name=([^&]+)/.exec(s);
+      return m ? decodeURIComponent(m[1]) : "";
+    } catch (e) { return ""; }
+  }
+  function netDone(t0, name, status) {
+    net.push({ t: t0, ms: now() - t0, name: name.slice(0, 60), status });
+    if (net.length > 150) net.shift();
+  }
+  const nativeOpen = XMLHttpRequest.prototype.open, nativeSend = XMLHttpRequest.prototype.send;
+  XMLHttpRequest.prototype.open = function (method, url, ...rest) {
+    this.__mplensUrl = String(url);
+    return nativeOpen.call(this, method, url, ...rest);
+  };
+  XMLHttpRequest.prototype.send = function (body) {
+    if (active && /graphql/.test(this.__mplensUrl || "")) {
+      const t0 = now(), name = queryName(body);
+      this.addEventListener("loadend", () => netDone(t0, name, this.status), { once: true });
+    }
+    return nativeSend.call(this, body);
+  };
+  const nativeFetch = window.fetch;
+  window.fetch = function (input, init) {
+    const url = typeof input === "string" ? input : (input && input.url) || "";
+    const p = nativeFetch.apply(this, arguments);
+    if (active && /graphql/.test(url)) {
+      const t0 = now(), name = queryName(init && init.body);
+      p.then((r) => netDone(t0, name, r.status), () => netDone(t0, name, "failed"));
+    }
+    return p;
+  };
+
   // listing count over time (from activation on)
   let count = 0, queued = false;
   const counter = new MutationObserver(() => {
@@ -140,7 +178,7 @@
       }
     }
     const summary = {
-      at: now(), scrollListeners, batches, removals,
+      at: now(), scrollListeners, batches, removals, net,
       observers: observers.map((o) => ({
         ...o, firedBeforeBatches: before[o.id] || 0,
         sample: o.sample.map((ref) => { const el = ref.deref(); return el ? describe(el) : "gone"; })

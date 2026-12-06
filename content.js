@@ -1732,7 +1732,10 @@
       sendResponse({ eligible: canApplyParams(), active: recencyActive() });
     }
     if (msg && msg.type === "debugReport") {
+      const probe = readProbe();
       sendResponse({ url: location.pathname, sincePageLoadMs: now(), perf, image: imageTimingReport(),
+                     feed: probe && { batches: probe.batches.slice(-25), net: probe.net.slice(-40),
+                                      markerFires: probe.recentFires.slice(-30).map((f) => ({ t: f.t, sy: f.sy, tag: f.target && f.target.tag, h: f.target && f.target.h })) },
                      layout: compactInfo && { why: compactInfo.why, groups: compactInfo.groups.length } });
     }
   });
