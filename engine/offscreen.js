@@ -11,7 +11,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   const t0 = Date.now();
   const done = (r) => {
     // timing trace of the last requests (health shows it), for tuning
-    trace.push({ op: msg.op, n: (msg.body && msg.body.items || []).length, at: t0, ms: Date.now() - t0 });
+    trace.push({ op: msg.op, n: (msg.body && msg.body.items || []).length, at: t0, ms: Date.now() - t0, from: msg.body && msg.body.from });
     if (trace.length > 60) trace.shift();
     sendResponse(r);
   };

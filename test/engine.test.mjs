@@ -53,7 +53,13 @@ async function cards(b, sessionId) {
   const b = await launch({ extension: extensionCopy("mplens-engine-ext", true), args: [...server.chromeArgs, ...ARGS],
                            profile: join(tmp, "mplens-engine-profile") });
   try {
-    const pop = await b.open(`chrome-extension://${b.extId}/popup.html`);
+    // a kept profile can run a stale copy of the background script (Chrome keeps
+    // it while the version is unchanged): reload the extension, as ↻ does
+    let pop = await b.open(`chrome-extension://${b.extId}/popup.html`);
+    await sleep(600);
+    await b.ev("chrome.runtime.reload()", pop.sessionId).catch(() => {});
+    await sleep(1500);
+    pop = await b.open(`chrome-extension://${b.extId}/popup.html`);
     await sleep(600);
     await b.ev(`chrome.storage.sync.set(${JSON.stringify(SETTINGS)})
       .then(() => chrome.storage.local.set({ engineDevice: ${JSON.stringify(DEVICE)} }))`, pop.sessionId);

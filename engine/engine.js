@@ -257,6 +257,7 @@ function prepPool() {
       const w = workers.reduce((a, b) => (b.busy < a.busy ? b : a));
       if (w.busy >= PREP_PER_WORKER) return;
       const t = queue.shift();
+      if (gone(t.doc)) { t.resolve(null); continue; }
       w.busy++;
       pending.set(t.id, t);
       w.postMessage({ id: t.id, url: t.url });
@@ -281,9 +282,9 @@ function prepPool() {
     broken = true;
   }
   pool = {
-    prep(url) {
+    prep(url, doc) {
       if (broken) return fetchPrepared(url);
-      return new Promise((resolve) => { queue.push({ id: ++seq, url, resolve }); pump(); });
+      return new Promise((resolve) => { queue.push({ id: ++seq, url, doc, resolve }); pump(); });
     }
   };
   return pool;
@@ -296,16 +297,32 @@ function onGpu(fn) {
   return run;
 }
 
-const inflight = new Map();                // id -> Promise<Float32Array|null>
+const inflight = new Map();                // id -> { p: Promise<Float32Array|null>, doc }
+
+// A reloaded (or navigated) tab's old page no longer wants its photos: when a
+// tab's new page first asks, the old page's queued photos are dropped, so the
+// new page's first rows aren't stuck behind them (measured: 5.4 s instead of
+// 1 s after reloading a page that had just loaded its listings).
+const latestDoc = new Map();               // tab id -> the page (document id) it shows
+const goneDocs = new Set();
+const gone = (doc) => !!doc && goneDocs.has(doc);
+function notePage(from) {
+  if (!from || from.tab == null || !from.doc) return null;
+  const prev = latestDoc.get(from.tab);
+  if (prev && prev !== from.doc) goneDocs.add(prev);
+  goneDocs.delete(from.doc);               // back/forward can bring a page back
+  latestDoc.set(from.tab, from.doc);
+  return from.doc;
+}
 const stats = { photos: 0, gpuMs: 0, waitMs: 0 };   // waitMs: from request to verdict-ready, per photo
 
 // big-space vector per item id, fetching and embedding the ones not stored
-async function ensure(items, forced) {
+async function ensure(items, forced, doc = null) {
   const out = new Map(), todo = [], waits = [];
   for (const it of items) {
-    const rec = photos.get(it.id);
+    const rec = photos.get(it.id), fl = inflight.get(it.id);
     if (rec) out.set(it.id, rec.v);
-    else if (inflight.has(it.id)) waits.push(inflight.get(it.id).then((v) => v && out.set(it.id, v)));
+    else if (fl && !gone(fl.doc)) waits.push(fl.p.then((v) => v && out.set(it.id, v)));
     else if (!todo.some((t) => t.id === it.id)) todo.push(it);
   }
   if (todo.length) {
@@ -317,10 +334,12 @@ async function ensure(items, forced) {
     let settle;
     const done = new Promise((resolve, reject) => { settle = { resolve, reject }; });
     const results = new Map();
+    const mine = new Map();
     for (const it of todo) {
       const p = done.then(() => results.get(it.id) || null);
       p.catch(() => {});
-      inflight.set(it.id, p);
+      mine.set(it.id, { p, doc });
+      inflight.set(it.id, mine.get(it.id));
     }
     try {
       const t0 = performance.now();
@@ -330,11 +349,12 @@ async function ensure(items, forced) {
       const batches = [];
       for (let i = 0; i < todo.length; i += BATCH) batches.push(todo.slice(i, i + BATCH));
       await Promise.all(batches.map(async (batch) => {
-        const prepared = await Promise.all(batch.map((it) => (allowedImageUrl(it.image_url) ? prepPool().prep(it.image_url) : null)));
+        const prepared = await Promise.all(batch.map((it) => (allowedImageUrl(it.image_url) ? prepPool().prep(it.image_url, doc) : null)));
         const ok = batch.map((it, i) => [it, prepared[i]]).filter(([, p]) => p);
-        if (!ok.length) return;
+        if (!ok.length || gone(doc)) return;
         const model = await modelReady;
-        const { pooler_output } = await onGpu(async () => {
+        const embedded = await onGpu(async () => {
+          if (gone(doc)) return null;      // the page was reloaded while this waited
           const g0 = performance.now();
           const out = await model({
             pixel_values: new Tensor("float32", pixelData(ok.map(([, p]) => p)), [ok.length, 3, SIZE, SIZE])
@@ -342,6 +362,8 @@ async function ensure(items, forced) {
           stats.gpuMs += performance.now() - g0;
           return out;
         });
+        if (!embedded) return;
+        const { pooler_output } = embedded;
         const dim = pooler_output.dims[1];
         ok.forEach(([it], k) => {
           const v = adapt(W, Wb, normalize(pooler_output.data.subarray(k * dim, (k + 1) * dim)));
@@ -351,6 +373,7 @@ async function ensure(items, forced) {
         });
         pooler_output.dispose?.();
       }));
+      if (gone(doc)) throw new EngineError("gone", "the page was reloaded");
       await modelReady;                     // say "loading" even if no photo could be fetched
       stats.photos += fresh.length;
       stats.waitMs += (performance.now() - t0) * fresh.length;
@@ -360,7 +383,7 @@ async function ensure(items, forced) {
       settle.reject(e);
       throw e;
     } finally {
-      for (const it of todo) inflight.delete(it.id);
+      for (const it of todo) if (inflight.get(it.id) === mine.get(it.id)) inflight.delete(it.id);
     }
   }
   await Promise.all(waits);
@@ -435,11 +458,11 @@ function blockExamples() {
 }
 
 /* ---------- the service's operations ---------- */
-async function score({ items, prompts = [], interests = [], neutral = null }, forced) {
+async function score({ items, prompts = [], interests = [], neutral = null, from = null }, forced) {
   const t0 = performance.now();
   await loadShipped();
   await openStore();
-  const vecs = await ensure(items, forced);
+  const vecs = await ensure(items, forced, notePage(from));
   const textVecs = prompts.length ? await embedTexts(prompts) : null;
   const neutralV = await neutralsFor(textVecs, neutral, meta.neutralOverlap);
   const want = interests.length ? await embedTexts(interests) : null;
@@ -471,9 +494,9 @@ async function score({ items, prompts = [], interests = [], neutral = null }, fo
   return { results, ms: Math.round(performance.now() - t0), examples: ex.length };
 }
 
-async function addExamples({ items, label = "block" }, forced) {
+async function addExamples({ items, label = "block", from = null }, forced) {
   await openStore();
-  const vecs = await ensure(items, forced);
+  const vecs = await ensure(items, forced, notePage(from));
   const stored = items.filter((it) => vecs.has(it.id));
   for (const it of stored) examples.set(it.id, { label, title: it.title || "", t: Date.now() });
   await tx("examples", "readwrite", (s) => { for (const it of stored) s.put(examples.get(it.id), it.id); });

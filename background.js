@@ -249,6 +249,11 @@ async function imageCall(op, body) {
   return imageRequest(path, op === "health" ? null : body, serverMs);
 }
 
+// which page asked (the in-browser engine drops a reloaded page's queued photos)
+function pageOf(sender) {
+  return sender && sender.tab ? { tab: sender.tab.id, doc: sender.documentId || null } : null;
+}
+
 function relay(promise, sendResponse) {
   promise.then(sendResponse, (e) => sendResponse({ error: String((e && e.message) || e), code: (e && e.code) || "error" }));
   return true;
@@ -258,10 +263,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.target === "mplens-engine") return;   // for the offscreen page
   if (msg.type === "imageScore") {
     return relay(imageCall("score", { items: msg.items, prompts: msg.prompts, interests: msg.interests || [],
-                                      threshold: msg.threshold }), sendResponse);
+                                      threshold: msg.threshold, from: pageOf(sender) }), sendResponse);
   }
   if (msg.type === "imageExampleAdd") {
-    return relay(imageCall("addExamples", { items: msg.items }), sendResponse);
+    return relay(imageCall("addExamples", { items: msg.items, from: pageOf(sender) }), sendResponse);
   }
   if (msg.type === "imageExampleRemove") {
     const body = msg.all ? { all: true } : { ids: msg.ids };
