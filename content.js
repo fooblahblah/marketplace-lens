@@ -684,6 +684,7 @@
   // or just shown, are placed, into the free slots. Everything is re-packed
   // only after something you do (dismiss, show, hide again, settings).
   const placed = new Map();                  // shown card cell -> slot cell
+  const VIEW_MARGIN = 150;                   // px around the screen counted as "on screen"
   let repackNext = false;
   const dirtyWhy = new Set();
   const jumpLog = [];                        // debug: shown cards that moved
@@ -786,19 +787,31 @@
       const bySlot = new Map(slots.map((s) => [s.el, s]));
       const cards = slots.filter((c) => !c.ghost);
       const taken = new Set();
-      // shown cards keep their slot
+      // Shown cards you've scrolled past or can see keep their slot. Cards
+      // below the screen are re-packed: if a shown card is hidden later (a
+      // city lookup that failed and was retried, a rescore), the gap on screen
+      // or below is filled by the next card from below, out of sight. Gaps
+      // you've already scrolled past are left alone, so nothing you've seen
+      // moves and nothing is pulled up behind you.
+      const top = scrollY - VIEW_MARGIN, bottom = scrollY + innerHeight + VIEW_MARGIN;
       for (const c of cards) {
         const s = placed.get(c.el);
-        if (s && bySlot.has(s) && !taken.has(s) && isShown(c.el)) taken.add(s);
+        const slot = s && bySlot.get(s);
+        if (slot && slot.y < bottom && !taken.has(s) && isShown(c.el)) taken.add(s);
         else placed.delete(c.el);
       }
       // the rest (cards still being checked, or just shown) fill the free
       // slots in reading order, so a batch never leaves holes; only
       // placeholders shift, never a card you're looking at
+      // free slots on screen or below first; slots above the screen only if
+      // nothing else is left
+      const free = slots.filter((s) => !taken.has(s.el));
+      const ahead = free.filter((s) => s.y + s.h > top), behind = free.filter((s) => s.y + s.h <= top);
+      const order = ahead.concat(behind);
       let next = 0;
       const nextFree = () => {
-        while (next < slots.length && taken.has(slots[next].el)) next++;
-        return slots[next++].el;
+        while (next < order.length && taken.has(order[next].el)) next++;
+        return order[next++].el;
       };
       let moved = 0, jumped = 0;
       for (const c of cards) {
