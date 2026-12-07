@@ -137,7 +137,9 @@
           const changed = keys(r.learned) !== keys(learnedCats);
           learnedCats = r.learned;
           if (changed) chrome.storage.local.set({ learnedCache: { engine: settings.imageEngine, list: r.learned } });
-          if (changed && learnedReady) { imgVerdicts.clear(); fullPass(); }
+          // keep the current verdicts until the new ones arrive (clearing them
+          // turned every card back into a placeholder, which moved them)
+          if (changed && learnedReady) rescoreImages();
         }
         learnedArrived();
       });
@@ -396,7 +398,7 @@
     refreshSig();
     syncRootClasses();
     reconcileUrl();
-    fullPass();
+    fullPass(true);
   }
 
   function syncRootClasses() {
@@ -1339,7 +1341,7 @@
   function revealFrom(btn, cellArg) {
     const cell = cellArg || btn.closest(".mplens-covered") || btn.closest(".mplens-ghost");
     if (!cell) return;
-    requestRepack("show");
+    markDirty("show");
     const anchor = cell.matches(ITEM_SEL) ? cell : cell.querySelector(ITEM_SEL);
     const id = anchor && listingId(anchor);
     if (id) {
@@ -1405,7 +1407,10 @@
     }
   }
 
-  function fullPass() {
+  // repack: lay every card out again from the top (settings changed: the hide
+  // style may have). Otherwise cards on screen keep their place and only the
+  // gaps are filled: a dismissal or a rescore must not move what you're reading.
+  function fullPass(repack = false) {
     if (!ready) return;
     // tidy-grid marks are rebuilt from scratch; this all happens before the
     // next paint, so the layout doesn't jump
@@ -1415,7 +1420,8 @@
     document.querySelectorAll(".mplens-row > [data-mplens-tile]").forEach((t) => {
       if (t.dataset.mplensTile !== "card") checkTile(t);
     });
-    requestRepack("settings or full pass");  // settings may have changed the style
+    if (repack) requestRepack("settings changed");
+    else markDirty("full pass");
     compactIfDirty();
   }
 
@@ -1456,7 +1462,7 @@
   function rehideFrom(btn) {
     const cell = btn.closest(".mplens-revealed");
     if (!cell) return;
-    requestRepack("hide again");
+    markDirty("hide again");
     const anchor = cell.matches(ITEM_SEL) ? cell : cell.querySelector(ITEM_SEL);
     const id = anchor && listingId(anchor);
     if (id) {
@@ -1493,7 +1499,7 @@
   }
 
   function dismissFrom(btn) {
-    requestRepack("dismiss");
+    markDirty("dismiss");
     const cell = btn.closest(".mplens-cell");
     if (!cell) return;
     const anchor = cell.matches(ITEM_SEL) ? cell : cell.querySelector(ITEM_SEL);
@@ -1721,7 +1727,7 @@
         const entry = { t: Date.now(), title: it.title };
         if (dismissed[it.id]) setDismissed(it.id, null);
         setAllowed(it.id, entry);
-        requestRepack("always show");
+        markDirty("always show");
         processAnchors(document.querySelectorAll(`a[href*="/marketplace/item/${it.id}"]`));
       }));
     }

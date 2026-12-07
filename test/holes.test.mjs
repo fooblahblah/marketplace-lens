@@ -3,7 +3,9 @@
 //     listing from below;
 //  B) scrolled past: nothing on screen moves, and the cards above the screen
 //     close the gap out of sight;
-//  C) scrolling back to the top shows no gaps.
+//  C) scrolling back to the top shows no gaps;
+//  D) dismissing a listing with × (scrolled partway down): nothing else on
+//     screen moves, and its place is filled from below.
 import { resolve } from "node:path";
 import { launch, sleep } from "./cdp.mjs";
 import { startMockServer } from "./mock-server.mjs";
@@ -57,6 +59,23 @@ try {
   const ys = Object.keys(rows).map(Number).sort((a, b) => a - b);
   const full = ys.slice(0, 2).every((y) => rows[y] === 5);
   check(full, `C: back at the top, no gaps (cards per row on screen: ${ys.map((y) => rows[y]).join(", ")})`);
+
+  // D: scrolled partway, dismiss a card on screen with its ×
+  await b.ev("scrollTo(0, 600)", page.sessionId);
+  await sleep(700);
+  before = await b.ev(POS, page.sessionId);
+  const onScreen = Object.keys(before).filter((id) => before[id][2]).sort((a, b) => before[a][1] - before[b][1] || before[a][0] - before[b][0]);
+  const victim = onScreen[Math.min(6, onScreen.length - 1)], vSlot = before[victim];
+  const scrollBefore = await b.ev("scrollY", page.sessionId);
+  await b.ev(`document.querySelector('a[href*="/marketplace/item/${victim}/"]').closest(".mplens-cell").querySelector(".mplens-x").click()`, page.sessionId);
+  await sleep(1200);
+  after = await b.ev(POS, page.sessionId);
+  const movedD = Object.keys(before).filter((id) => id !== victim && before[id][2] && after[id] &&
+    (after[id][0] !== before[id][0] || after[id][1] !== before[id][1]));
+  check(movedD.length === 0 && (await b.ev("scrollY", page.sessionId)) === scrollBefore,
+        `D: dismissing with ×: nothing else on screen moved (${movedD.join(", ") || "none"})`);
+  const fillD = at(after, vSlot[0], vSlot[1]);
+  check(fillD.length === 1 && !before[fillD[0]][2], `D: its place was filled from below (${fillD.join(", ") || "empty"})`);
 } catch (e) {
   console.error("FAILED:", e.message); failures++;
 } finally {
