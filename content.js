@@ -33,6 +33,7 @@
     radiusEnabled: false,
     radiusMiles: 25,
     recency: 0,            // 0=any, else daysSinceListed (1/7/30)
+    feedBatch: 1,          // experiment: ask Facebook for this many times more listings per load
     sortNewest: false,
     localPickupOnly: false,
     steerFb: false,        // best-effort: push center lat/long/radius into FB URL
@@ -399,6 +400,8 @@
   }
 
   function syncRootClasses() {
+    // read by page-hooks.js when Facebook asks for more listings
+    root.dataset.mplensFeedBatch = String(settings.enabled && settings.feedBatch > 1 ? settings.feedBatch : 1);
     root.classList.toggle("mplens-gate", !!settings.enabled);
     root.classList.toggle("mplens-dismiss-on", !!(settings.enabled && settings.showDismiss));
   }
@@ -1734,7 +1737,7 @@
     if (msg && msg.type === "debugReport") {
       const probe = readProbe();
       sendResponse({ url: location.pathname, sincePageLoadMs: now(), perf, image: imageTimingReport(),
-                     feed: probe && { batches: probe.batches.slice(-25), net: probe.net.slice(-40),
+                     feed: probe && { batches: probe.batches.slice(-25), net: probe.net.slice(-40), feedInfo: probe.feedInfo,
                                       markerFires: probe.recentFires.slice(-30).map((f) => ({ t: f.t, sy: f.sy, tag: f.target && f.target.tag, h: f.target && f.target.h })) },
                      layout: compactInfo && { why: compactInfo.why, groups: compactInfo.groups.length } });
     }

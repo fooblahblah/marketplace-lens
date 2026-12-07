@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<!-- Sends Facebook-shaped GraphQL requests (test/feed-batch.test.mjs); the mock
+     server echoes them back into window.results. -->
+<html><head><meta charset="utf-8"></head><body><div id="out"></div><script>
+const body = (name, count) => new URLSearchParams({ fb_api_req_friendly_name: name,
+  variables: JSON.stringify({ count, cursor: "abc", params: { bqf: { callsite: "COMMERCE_MKTPLACE_WWW" } } }), doc_id: "1" }).toString();
+window.results = {};
+function xhr(key, name, count) {
+  return new Promise((r) => {
+    const x = new XMLHttpRequest();
+    x.open("POST", "/api/graphql/");
+    x.setRequestHeader("Content-Type", "application/x-www-form-urlencoded");
+    x.onload = () => { window.results[key] = JSON.parse(x.responseText); r(); };
+    x.send(body(name, count));
+  });
+}
+async function viaFetch(key, name, count) {
+  const res = await fetch("/api/graphql/", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: body(name, count) });
+  window.results[key] = await res.json();
+}
+window.run = async () => {
+  await xhr("feedXhr", "MarketplaceCometBrowseFeedLightPaginationQuery", 24);
+  await viaFetch("feedFetch", "MarketplaceCometBrowseFeedLightPaginationQuery", 24);
+  await xhr("other", "CometSearchBootstrapKeywordsDataSourceQuery", 24);
+  await xhr("feedXhr2", "MarketplaceCometBrowseFeedLightPaginationQuery", 24);
+  return window.results;
+};
+</script></body></html>

@@ -14,6 +14,7 @@ const DEFAULTS = {
   radiusEnabled: false,
   radiusMiles: 25,
   recency: 0,
+  feedBatch: 1,
   sortNewest: false,
   localPickupOnly: false,
   steerFb: false,
@@ -53,7 +54,7 @@ const BOOL_FIELDS = [
   "showDismiss", "hideSponsored", "imageFilter", "imageLearn", "imageInterestsOn"
 ];
 const NUM_FIELDS = ["priceMin", "priceMax", "radiusMiles", "imageThreshold", "imageSimilarity"];
-const SELECT_FIELDS = ["recency"];          // numeric values
+const SELECT_FIELDS = ["recency", "feedBatch"];   // numeric values
 const CHOICE_FIELDS = ["hideStyle", "imageEngine"];   // string values
 const TEXT_FIELDS = ["imageServer"];
 // one prompt per line, case and commas kept (unlike the keyword lists)
