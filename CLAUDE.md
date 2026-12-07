@@ -23,9 +23,13 @@ server). The README explains the features; this file is the working context.
 
 ## Layout
 - `content.js` (isolated world) + `page-hooks.js` (MAIN world, document_start):
-  filtering, gate/shimmer, × dismiss, hidden-listings panel, "close the gaps"
-  layout (hidden cards become invisible ghosts; shown cards are moved with CSS
-  `translate` into free slots; cards on screen or above it never move).
+  filtering, gate/shimmer, × dismiss, hidden-listings panel, repeated-listing
+  hiding, "close the gaps" layout (hidden cards become invisible ghosts; shown
+  cards are moved with CSS `translate` into free slots). Layout rules: cards on
+  screen never move; cards above the screen are packed upward out of sight;
+  gaps fill from below; the layout re-runs when scrolling stops; a full
+  re-layout only on a settings change or resize (a dismissal or rescore that
+  re-laid everything made the page jump).
 - `background.js`: geocoding (open-meteo, zippopotam), and image requests routed
   by the `imageEngine` setting: `"server"` (HTTP to `server/`) or `"browser"`
   (messages to the offscreen page). Failure codes shown to the user: no-server,
@@ -38,7 +42,12 @@ server). The README explains the features; this file is the working context.
   `model/text-adapter.bin`. Photos are resized with a bit-exact port of
   Pillow's bilinear resize (`engine/preprocess.js`): the browser's own resize
   shifted embeddings enough to flip decisions. Examples, photo vectors and
-  typed descriptions are stored in IndexedDB.
+  typed descriptions are stored in IndexedDB. Photos are prepared by a pool of
+  workers (`engine/prep-worker.js`) and go to the GPU in batches of 8; a
+  reloaded page's queued photos are dropped (requests carry tab + document
+  id). The offscreen page answers "ping" before loading the engine, and the
+  background starts it once for all requests (per-request restarts used to
+  kill each other's half-loaded page: 27 s stalls after an extension reload).
 - `vendor/` (gitignored, ~28 MB): Transformers.js + ONNX Runtime wasm.
   **A fresh clone needs `scripts/fetch-vendor.sh`** (npm), else the in-browser
   filter reports "no-runtime".
@@ -66,6 +75,14 @@ of www.facebook.com and of Facebook's photo host (`test/mock-server.mjs`,
   ~1 s a photo, when WebGPU isn't available headless).
 - `node test/lab-headless.mjs "lab/e2e.html?auto&device=webgpu" out.json` runs a lab page.
 
+## Debugging on the real page
+Popup → Display → Debug mode, then **Copy debug report** (also shown in a text
+box): the tab's image timings (wait per card, each request's round trip),
+Facebook's GraphQL timing and load-more marker fires (`page-hooks.js` probe),
+and the engine's stats and recent requests. Ask the owner for one rather than
+guessing; mock pages behave differently from Facebook. In debug mode the page
+also saves a structure report to `chrome.storage.local` (`debugReport`).
+
 ## Measured (December 2026)
 - In-browser vs the server's model, 1,384 Marketplace photos: interests mode
   agrees 93.5%, block categories 99.1–99.6%; typed descriptions 89–98%. Most
@@ -81,8 +98,14 @@ of www.facebook.com and of Facebook's photo host (`test/mock-server.mjs`,
   while WebGPU fp32 matches CPU fp32 to 5 decimals. On the M4 Pro they'd only
   save ~6 ms/photo (12.5 vs 19 ms in batches of 8).
 - The big model's int8 text half is too lossy (89% on interests).
+- On the real page the image filter answers in ~0.2–0.4 s; the limit is
+  Facebook's feed: one "load more" request at a time, ~2 s each, ~13 listings
+  each (its request asks for 5; asking for more is accepted and ignored, tried
+  and removed). In interests mode on "Today's picks" ~1 in 20 matches, so the
+  screen fills slowly; category and search pages fill much faster.
 
 ## Open ideas (not started)
+- One-click searches for each interest (dense feeds instead of "Today's picks").
 - fp16 only if a later ONNX Runtime / model export computes it correctly
   (startup self-check against a fixed test image); it would mainly halve the
   download, since fp32 is already fast enough.
