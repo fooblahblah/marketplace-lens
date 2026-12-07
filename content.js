@@ -39,6 +39,7 @@
     tidyGrid: true,        // collapse layout gaps left by hidden cards
     showDismiss: true,     // × button on each card
     hideSponsored: true,   // hide cards labelled "Sponsored"
+    hideRepeats: true,     // hide a listing's second copy in the feed
     hideStyle: "compact",  // "compact": close the gaps; "cover": tile over it; "remove"
     debug: false,          // timing log, debug report, page probe (page-hooks.js)
     // image filter: thumbnails are scored by your GPU service (server/) or by
@@ -581,6 +582,26 @@
     return SHOW;
   }
 
+  // Facebook repeats listings in the feed: the same one again, or a seller's
+  // repost under a new ID (same title, price and place). The first copy on the
+  // page stays; later ones are hidden. Only within this page: never remembered.
+  const firstById = new Map(), firstByText = new Map();   // key -> first anchor
+  function isRepeat(map, key, anchor) {
+    if (!key) return false;
+    const first = map.get(key);
+    if (first && first !== anchor && first.isConnected) {
+      if (first.compareDocumentPosition(anchor) & Node.DOCUMENT_POSITION_FOLLOWING) return true;
+      // this copy comes first on the page: it stays, the other is checked again
+      map.set(key, anchor);
+      setTimeout(() => processAnchors([first]), 0);
+      return false;
+    }
+    map.set(key, anchor);
+    return false;
+  }
+  const repeatText = (d) => (d.title && d.title.length >= 4 && d.price !== null
+    ? [d.title.toLowerCase().replace(/\s+/g, " ").trim(), d.price, (d.location || "").toLowerCase()].join("|") : null);
+
   function decide(anchor, cell) {
     if (!settings.enabled) return SHOW;
     const id = listingId(anchor);
@@ -589,8 +610,10 @@
     if (id && (dismissed[id] || rejected.has(id))) {
       return { hide: true, reason: dismissed[id] ? "dismissed" : "remembered" };
     }
+    if (settings.hideRepeats && id && isRepeat(firstById, id, anchor)) return { hide: true, reason: "repeat" };
     const d = parseCard(anchor, cell);
     if (!d) return UNRENDERED;
+    if (settings.hideRepeats && isRepeat(firstByText, repeatText(d), anchor)) return { hide: true, reason: "repeat" };
     const r = evaluate(d);
     if (r.hide && r.cacheable && id) rememberRejection(id);
     if (r.hide) return r;
@@ -990,6 +1013,7 @@
     "keyword-include": "keyword", "price": "price", "radius": "distance",
     "geocode-miss": "unknown place", "sponsored": "ad", "ad": "ad",
     "image-match": "photo match", "image-similar": "like one you dismissed",
+    "repeat": "repeat of a listing above",
     "not-interest": "not one of your interests"
   };
   function reasonLabel(reason) {
