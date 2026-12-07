@@ -18,19 +18,6 @@ export function startMockServer(port = 8765, { photosDir } = {}) {
   const server = createServer({ key: readFileSync(join(dir, "key.pem")), cert: readFileSync(join(dir, "cert.pem")) },
     (req, res) => {
       const path = req.url.split("?")[0];
-      // a stand-in for Facebook's GraphQL endpoint: answers with what it received
-      if (req.method === "POST" && path === "/api/graphql/") {
-        let body = "";
-        req.on("data", (c) => (body += c));
-        req.on("end", () => {
-          const p = new URLSearchParams(body);
-          const fail = (process.env.MPLENS_MOCK_GRAPHQL_FAIL || "") && JSON.parse(p.get("variables") || "{}").count > 24;
-          res.writeHead(200, { "Content-Type": "application/json" });
-          res.end(fail ? JSON.stringify({ errors: [{ message: "count too large" }] })
-                       : JSON.stringify({ name: p.get("fb_api_req_friendly_name"), variables: JSON.parse(p.get("variables") || "null") }));
-        });
-        return;
-      }
       if (photosDir && /fbcdn\.net$/.test((req.headers.host || "").split(":")[0]) && path.startsWith("/photos/")) {
         const f = join(photosDir, path.slice("/photos/".length).replace(/[^\w.-]/g, ""));
         if (!existsSync(f)) { res.writeHead(404); res.end(); return; }

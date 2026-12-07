@@ -117,94 +117,30 @@
       return m ? decodeURIComponent(m[1]) : "";
     } catch (e) { return ""; }
   }
-  function netDone(t0, name, status, info) {
-    net.push({ t: t0, ms: now() - t0, name: name.slice(0, 60), status, ...(info ? { count: info } : {}) });
+  function netDone(t0, name, status) {
+    net.push({ t: t0, ms: now() - t0, name: name.slice(0, 60), status });
     if (net.length > 150) net.shift();
   }
-  // Bigger feed batches (experiment, popup → "Listings per load"): Facebook's
-  // "load more" request (a GraphQL query named Marketplace…Pagination…) asks
-  // for a number of listings ("count" in its variables); multiply it by the
-  // setting content.js puts on <html data-mplens-feed-batch>. If Facebook
-  // answers a modified request with an error, stop for this page.
-  let batchOff = false;
-  const feedInfo = { seen: 0, rewritten: 0, failed: 0, lastCount: null, variableKeys: null };
-  const FEED_QUERY = /^Marketplace\w*(Feed|Search)\w*Pagination/;
-  function findCount(o, depth = 0) {
-    if (!o || typeof o !== "object" || depth > 4) return null;
-    if (typeof o.count === "number") return o;
-    for (const k of Object.keys(o)) { const f = findCount(o[k], depth + 1); if (f) return f; }
-    return null;
-  }
-  // body -> { body, info } (info: null if not the feed's request)
-  function biggerBatch(body) {
-    try {
-      const isForm = body instanceof FormData;
-      const params = isForm ? null : new URLSearchParams(body instanceof URLSearchParams ? body.toString() : typeof body === "string" ? body : "");
-      const get = (k) => (isForm ? body.get(k) : params.get(k));
-      const name = String(get("fb_api_req_friendly_name") || "");
-      if (!FEED_QUERY.test(name)) return { body, info: null };
-      feedInfo.seen++;
-      const vars = JSON.parse(String(get("variables") || "null"));
-      if (!feedInfo.variableKeys && vars) feedInfo.variableKeys = Object.keys(vars).slice(0, 40);
-      const holder = findCount(vars);
-      const info = { from: holder ? holder.count : null, to: holder ? holder.count : null };
-      feedInfo.lastCount = info.from;
-      const mult = Number(document.documentElement.dataset.mplensFeedBatch || 1);
-      if (!holder || batchOff || !(mult > 1)) return { body, info };
-      holder.count = Math.min(Math.round(holder.count * mult), 200);
-      info.to = holder.count;
-      feedInfo.rewritten++;
-      const v = JSON.stringify(vars);
-      if (isForm) { body.set("variables", v); return { body, info }; }
-      params.set("variables", v);
-      return { body: typeof body === "string" ? params.toString() : params, info };
-    } catch (e) {
-      return { body, info: null };
-    }
-  }
-  function feedAnswered(info, status, text) {
-    if (!info || info.to === info.from) return;
-    if (status !== 200 || /^\s*\{\s*"errors"/.test(text || "")) {
-      batchOff = true;               // Facebook didn't take it: leave its requests alone
-      feedInfo.failed++;
-    }
-  }
-
   const nativeOpen = XMLHttpRequest.prototype.open, nativeSend = XMLHttpRequest.prototype.send;
   XMLHttpRequest.prototype.open = function (method, url, ...rest) {
     this.__mplensUrl = String(url);
     return nativeOpen.call(this, method, url, ...rest);
   };
   XMLHttpRequest.prototype.send = function (body) {
-    if (/graphql/.test(this.__mplensUrl || "")) {
-      const r = biggerBatch(body);
-      body = r.body;
+    if (active && /graphql/.test(this.__mplensUrl || "")) {
       const t0 = now(), name = queryName(body);
-      if (active || r.info) {
-        this.addEventListener("loadend", () => {
-          if (active) netDone(t0, name, this.status, r.info);
-          let head = "";
-          try { head = (this.responseType === "" || this.responseType === "text") ? this.responseText.slice(0, 200) : ""; } catch (e) {}
-          feedAnswered(r.info, this.status, head);
-        }, { once: true });
-      }
+      this.addEventListener("loadend", () => netDone(t0, name, this.status), { once: true });
     }
     return nativeSend.call(this, body);
   };
   const nativeFetch = window.fetch;
   window.fetch = function (input, init) {
     const url = typeof input === "string" ? input : (input && input.url) || "";
-    if (!/graphql/.test(url)) return nativeFetch.apply(this, arguments);
-    const r = init && init.body ? biggerBatch(init.body) : { body: undefined, info: null };
-    const args = r.info && r.body !== init.body ? [input, { ...init, body: r.body }] : arguments;
-    const p = nativeFetch.apply(this, args);
-    const t0 = now(), name = queryName(r.body !== undefined ? r.body : init && init.body);
-    p.then((res) => {
-      if (active) netDone(t0, name, res.status, r.info);
-      if (r.info && r.info.to !== r.info.from) {
-        res.clone().text().then((t) => feedAnswered(r.info, res.status, t.slice(0, 200)), () => {});
-      }
-    }, () => { if (active) netDone(t0, name, "failed", r.info); feedAnswered(r.info, 0, ""); });
+    const p = nativeFetch.apply(this, arguments);
+    if (active && /graphql/.test(url)) {
+      const t0 = now(), name = queryName(init && init.body);
+      p.then((r) => netDone(t0, name, r.status), () => netDone(t0, name, "failed"));
+    }
     return p;
   };
 
@@ -242,7 +178,7 @@
       }
     }
     const summary = {
-      at: now(), scrollListeners, batches, removals, net, feedInfo: { ...feedInfo, off: batchOff },
+      at: now(), scrollListeners, batches, removals, net,
       observers: observers.map((o) => ({
         ...o, firedBeforeBatches: before[o.id] || 0,
         sample: o.sample.map((ref) => { const el = ref.deref(); return el ? describe(el) : "gone"; })
