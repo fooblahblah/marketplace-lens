@@ -41,10 +41,40 @@
   const pageIds = () => new Set([...document.querySelectorAll('a[href*="/marketplace/item/"]')]
     .map((a) => (/\/marketplace\/item\/(\d+)/.exec(a.href) || [])[1]).filter(Boolean));
 
-  // capture the next GraphQL request whose answer contains listings
+  // a request body as form-encoded text (Facebook may send a string,
+  // URLSearchParams or FormData); null if it can't be replayed
+  function bodyText(body) {
+    if (typeof body === "string") return body;
+    if (body instanceof URLSearchParams) return body.toString();
+    if (body instanceof FormData) {
+      const p = new URLSearchParams();
+      for (const [k, v] of body) { if (typeof v !== "string") return null; p.append(k, v); }
+      return p.toString();
+    }
+    return null;
+  }
+  const bodyKind = (b) => b == null ? "none" : typeof b === "string" ? "string" : (b.constructor && b.constructor.name) || typeof b;
+
+  // capture the next GraphQL request whose answer contains listings, from
+  // XMLHttpRequest or fetch; every GraphQL request seen is logged
   const X = XMLHttpRequest.prototype;
   const orig = { open: X.open, setRequestHeader: X.setRequestHeader, send: X.send };
-  let done = false;
+  const origFetch = window.fetch;
+  let done = false, seen = 0;
+  function stop() { Object.assign(X, orig); window.fetch = origFetch; }
+  function answered(p, body, t0, text, via) {
+    if (done) return;
+    const name = new URLSearchParams(body || "").get("fb_api_req_friendly_name") || "?";
+    const ids = listingIds(text);
+    if (++seen <= 40) {
+      console.log(`feed probe: saw ${name} via ${via} (body: ${p.kind}, answer: ${text.length} bytes, ` +
+                  `listings: ${ids.size}, "marketplace_listing_title": ${(text.match(/marketplace_listing_title/g) || []).length})`);
+    }
+    if (!ids.size || body == null) return;
+    done = true;
+    stop();
+    run({ ...p, body, ms: now() - t0, ids });
+  }
   X.open = function (method, url, ...rest) {
     this.__p = { method, url: String(url), headers: {} };
     return orig.open.call(this, method, url, ...rest);
@@ -55,18 +85,33 @@
   };
   X.send = function (body) {
     const p = this.__p;
-    if (!done && p && /graphql/.test(p.url) && typeof body === "string") {
-      const t0 = now();
+    if (!done && p && /graphql/.test(p.url)) {
+      const t0 = now(), text = bodyText(body);
+      p.kind = bodyKind(body);
       this.addEventListener("load", () => {
-        if (done || (this.responseType && this.responseType !== "text")) return;
-        const ids = listingIds(this.responseText);
-        if (!ids.size) return;
-        done = true;
-        Object.assign(X, orig);                        // stop watching
-        run({ ...p, body, ms: now() - t0, ids });
+        let answer = "";
+        try {
+          const t = this.responseType;
+          answer = !t || t === "text" ? this.responseText
+            : t === "json" ? JSON.stringify(this.response)
+            : t === "arraybuffer" ? new TextDecoder().decode(this.response) : "";
+        } catch (e) { /* unreadable */ }
+        answered(p, text, t0, answer, "XHR/" + (this.responseType || "text"));
       });
     }
     return orig.send.call(this, body);
+  };
+  window.fetch = function (input, init) {
+    const url = typeof input === "string" ? input : (input && input.url) || "";
+    const res = origFetch.apply(this, arguments);
+    if (!done && /graphql/.test(url)) {
+      const t0 = now(), body = init && init.body;
+      const headers = {};
+      try { new Headers(init && init.headers).forEach((v, k) => { headers[k] = v; }); } catch (e) { /* none */ }
+      const p = { method: "POST", url, headers, kind: bodyKind(body) };
+      res.then((r) => r.clone().text()).then((t) => answered(p, bodyText(body), t0, t, "fetch"), () => {});
+    }
+    return res;
   };
   console.log("feed probe: waiting — scroll down until Facebook loads more listings");
 
