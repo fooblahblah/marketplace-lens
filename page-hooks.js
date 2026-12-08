@@ -32,7 +32,16 @@
   const fires = [];                 // intersections that started
   const batches = [];               // listing count increases
   const removals = [];              // listing count decreases
+  const sentinel = [];              // load marker: added / in range / out of range
+  const longTasks = [];             // main thread busy >50 ms (any script)
   let scrollListeners = 0;
+  const ring = (arr, max, rec) => { arr.push(rec); if (arr.length > max) arr.shift(); };
+  // where the load marker is drawn, relative to the window: Facebook loads
+  // when it's within 1000px
+  function markerPos(el) {
+    const r = el.getBoundingClientRect();
+    return { top: Math.round(r.top), inRange: r.top < innerHeight + 1000 && r.bottom > -1000 };
+  }
 
   function describe(el) {
     if (!(el instanceof Element)) return String(el);
@@ -70,6 +79,9 @@
         };
         super((entries, observer) => {
           for (const e of entries) {
+            if (active && e.target.hasAttribute && e.target.hasAttribute("data-mplens-sentinel")) {
+              ring(sentinel, 400, { t: now(), ev: e.isIntersecting ? "in" : "out", top: Math.round(e.boundingClientRect.top) });
+            }
             if (!e.isIntersecting || !active) continue;
             rec.fires++;
             if (fires.length < 600) {
@@ -89,6 +101,8 @@
           // after content.js's last layout pass: ask for another so the new
           // marker gets drawn below the last visible card
           document.dispatchEvent(new CustomEvent("mplens-marker"));
+          // content.js has drawn it by now (the event is handled synchronously)
+          if (active) ring(sentinel, 400, { t: now(), ev: "added", ...markerPos(target) });
         }
         if (rec) {
           rec.targets++;
@@ -117,8 +131,8 @@
       return m ? decodeURIComponent(m[1]) : "";
     } catch (e) { return ""; }
   }
-  function netDone(t0, name, status) {
-    net.push({ t: t0, ms: now() - t0, name: name.slice(0, 60), status });
+  function netDone(t0, name, status, firstByte) {
+    net.push({ t: t0, ms: now() - t0, fb: firstByte == null ? null : firstByte - t0, name: name.slice(0, 60), status });
     if (net.length > 150) net.shift();
   }
   const nativeOpen = XMLHttpRequest.prototype.open, nativeSend = XMLHttpRequest.prototype.send;
@@ -129,7 +143,9 @@
   XMLHttpRequest.prototype.send = function (body) {
     if (active && /graphql/.test(this.__mplensUrl || "")) {
       const t0 = now(), name = queryName(body);
-      this.addEventListener("loadend", () => netDone(t0, name, this.status), { once: true });
+      let first = null;                              // first bytes of the answer
+      this.addEventListener("progress", () => { if (first == null) first = now(); });
+      this.addEventListener("loadend", () => netDone(t0, name, this.status, first), { once: true });
     }
     return nativeSend.call(this, body);
   };
@@ -139,7 +155,9 @@
     const p = nativeFetch.apply(this, arguments);
     if (active && /graphql/.test(url)) {
       const t0 = now(), name = queryName(init && init.body);
-      p.then((r) => netDone(t0, name, r.status), () => netDone(t0, name, "failed"));
+      // headers arrive first; the body may stream after
+      p.then((r) => { const first = now(); return r.clone().arrayBuffer().then(() => netDone(t0, name, r.status, first)); })
+       .catch(() => netDone(t0, name, "failed"));
     }
     return p;
   };
@@ -162,12 +180,50 @@
     });
   });
 
+  let longTaskObserver = null;
   document.addEventListener("mplens-probe-on", () => {
     if (active) return;
     active = true;
+    try {
+      longTaskObserver = new PerformanceObserver((list) => {
+        for (const e of list.getEntries()) ring(longTasks, 600, { t: Math.round(e.startTime), ms: Math.round(e.duration) });
+      });
+      longTaskObserver.observe({ type: "longtask", buffered: true });
+    } catch (e) { /* not supported */ }
     count = document.querySelectorAll(ITEM).length;
     counter.observe(document.documentElement, { childList: true, subtree: true });
   });
+
+  // One entry per "load more": Facebook's request, the rows it drew, the new
+  // load marker, the marker coming into range, and the next request. Where
+  // the time between one answer and the next request goes.
+  function loadCycles() {
+    const reqs = net.filter((n) => /PaginationQuery/.test(n.name)).sort((a, b) => a.t - b.t);
+    const busy = (from, to) => longTasks.reduce((s, l) => s + Math.max(0, Math.min(l.t + l.ms, to) - Math.max(l.t, from)), 0);
+    const out = [];
+    for (let i = 0; i < reqs.length; i++) {
+      const r = reqs[i], end = r.t + r.ms, next = reqs[i + 1] ? reqs[i + 1].t : null;
+      const until = next ?? Infinity;
+      const rows = batches.filter((b) => b.t >= r.t && b.t < until);
+      const lastRow = rows.length ? rows[rows.length - 1].t : null;
+      // the marker Facebook watched last before its next request
+      const added = sentinel.filter((e) => e.ev === "added" && e.t >= r.t && e.t < until);
+      const marker = added[added.length - 1] || null;
+      const fire = marker && sentinel.find((e) => e.ev === "in" && e.t >= marker.t && e.t <= until);
+      const rel = (t) => t == null ? null : t - end;    // ms after the answer finished
+      out.push({
+        at: r.t, requestMs: r.ms, firstByteMs: r.fb,
+        listings: rows.reduce((s, b) => s + b.to - b.from, 0),
+        rowSteps: rows.length,
+        firstRows: rel(rows.length ? rows[0].t : null), lastRows: rel(lastRow),
+        markerAdded: rel(marker && marker.t), markerInRange: marker ? marker.inRange : null, markerTop: marker ? marker.top : null,
+        markerFired: rel(fire && fire.t),
+        nextRequest: rel(next),
+        busyMs: next == null ? null : Math.round(busy(end, next))
+      });
+    }
+    return out.slice(-30);
+  }
 
   document.addEventListener("mplens-probe-request", () => {
     // observers that fired shortly before a batch arrived are load-more candidates
@@ -178,7 +234,7 @@
       }
     }
     const summary = {
-      at: now(), scrollListeners, batches, removals, net,
+      at: now(), scrollListeners, batches, removals, net, sentinel: sentinel.slice(-60), cycles: loadCycles(),
       observers: observers.map((o) => ({
         ...o, firedBeforeBatches: before[o.id] || 0,
         sample: o.sample.map((ref) => { const el = ref.deref(); return el ? describe(el) : "gone"; })

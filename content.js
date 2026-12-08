@@ -198,6 +198,21 @@
     callbacks: 0, records: 0, callbackMs: 0, slowestCallbackMs: 0,
     cardsProcessed: 0, processMs: 0, fallbackCells: 0, unrendered: 0, adTiles: 0
   };
+  const work = [];                  // debug: this script's slower callbacks {t, ms}
+  let workDepth = 0;
+  function noteWork(t0) {
+    const dt = performance.now() - t0;
+    if (dt >= 5) { work.push({ t: Math.round(t0), ms: Math.round(dt) }); if (work.length > 600) work.shift(); }
+  }
+  // debug: time fn when it isn't called from inside other timed work
+  function timed(fn) {
+    return function (...args) {
+      if (!DEBUG || workDepth) return fn.apply(this, args);
+      workDepth++;
+      const t0 = performance.now();
+      try { return fn.apply(this, args); } finally { workDepth--; noteWork(t0); }
+    };
+  }
   const now = () => Math.round(performance.now());
   function perfReport(label) {
     const paint = Object.fromEntries(performance.getEntriesByType("paint")
@@ -1784,11 +1799,23 @@
     if (msg && msg.type === "debugReport") {
       const probe = readProbe();
       sendResponse({ url: location.pathname, sincePageLoadMs: now(), perf, image: imageTimingReport(),
-                     feed: probe && { batches: probe.batches.slice(-25), net: probe.net.slice(-40),
+                     feed: probe && { cycles: withOurWork(probe.cycles || []), sentinel: probe.sentinel,
+                                      batches: probe.batches.slice(-25), net: probe.net.slice(-40),
                                       markerFires: probe.recentFires.slice(-30).map((f) => ({ t: f.t, sy: f.sy, tag: f.target && f.target.tag, h: f.target && f.target.h })) },
                      layout: compactInfo && { why: compactInfo.why, groups: compactInfo.groups.length } });
     }
   });
+
+  // debug: how much of each pause between Facebook's answer and its next
+  // request this script spent in its page callbacks
+  function withOurWork(cycles) {
+    return cycles.map((c) => {
+      if (c.nextRequest == null) return c;
+      const from = c.at + c.requestMs, to = from + c.nextRequest;
+      const ours = work.reduce((s, w) => s + Math.max(0, Math.min(w.t + w.ms, to) - Math.max(w.t, from)), 0);
+      return { ...c, ourMs: Math.round(ours) };
+    });
+  }
 
   /* ---------- observe ---------- */
   // Collects only the cards a mutation touched: newly inserted ones, and
@@ -1798,13 +1825,19 @@
     if (!DEBUG) return onMutations(mutations);
     const t0 = performance.now();
     if (perf.firstCardInDom === null && document.querySelector(ITEM_SEL)) perf.firstCardInDom = now();
-    onMutations(mutations);
+    workDepth++;
+    try { onMutations(mutations); } finally { workDepth--; }
     const dt = performance.now() - t0;
     perf.callbacks++;
     perf.records += mutations.length;
     perf.callbackMs += dt;
     if (dt > perf.slowestCallbackMs) perf.slowestCallbackMs = dt;
+    noteWork(t0);
   });
+  // card processing and layout passes started by anything else (image
+  // verdicts, scrolling, resizes)
+  processAnchors = timed(processAnchors);
+  compactIfDirty = timed(compactIfDirty);
 
   function onMutations(mutations) {
     if (location.href !== lastHref) {             // FB SPA navigation

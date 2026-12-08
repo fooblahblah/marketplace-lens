@@ -30,11 +30,21 @@ function batch() {
     const m = document.createElement("div"); m.className = "marker";
     document.getElementById("feed").append(m);
     const io = new IntersectionObserver((es) => {
-      if (es[0].isIntersecting && batches < MAX) { io.disconnect(); setTimeout(batch, 150); }
+      if (es[0].isIntersecting && batches < MAX) { io.disconnect(); load(); }
     }, { rootMargin: "1000px 1000px 1000px 1000px" });
     io.observe(m);
   }, 300);
   window.__batches = batches;
+}
+// ?net: each batch comes after a request named like Facebook's (the mock
+// server answers 404; only its timing matters to the debug report)
+const NET = new URLSearchParams(location.search).has("net");
+function load() {
+  if (!NET) { setTimeout(batch, 150); return; }
+  const x = new XMLHttpRequest();
+  x.open("POST", "/api/graphql/");
+  x.addEventListener("loadend", () => setTimeout(batch, 150));
+  x.send("fb_api_req_friendly_name=MarketplaceCometBrowseFeedLightPaginationQuery&variables=%7B%7D");
 }
 batch();
 </script></body></html>

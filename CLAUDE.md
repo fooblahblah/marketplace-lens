@@ -66,7 +66,7 @@ server). The README explains the features; this file is the working context.
 Headless Chrome over CDP (`test/cdp.mjs`, no dependencies), with an HTTPS mock
 of www.facebook.com and of Facebook's photo host (`test/mock-server.mjs`,
 `test/pages/*.html`). Run with node, e.g. `node test/holes.test.mjs`.
-- No server needed: `holes`, `load-marker`, `lookahead`, `repeats`, `engine`, `engine-loading`
+- No server needed: `holes`, `load-marker`, `lookahead`, `load-cycles`, `repeats`, `engine`, `engine-loading`
   (the engine tests need `vendor/` and `lab/photos/`).
 - Need the GPU server: `interests`, `image-warning`
   (`MPLENS_SERVER=http://host:8000 MPLENS_TOKEN=...`).
@@ -82,7 +82,10 @@ of www.facebook.com and of Facebook's photo host (`test/mock-server.mjs`,
 Popup → Display → Debug mode, then **Copy debug report** (also shown in a text
 box): the tab's image timings (wait per card, each request's round trip),
 Facebook's GraphQL timing and load-more marker fires (`page-hooks.js` probe),
-and the engine's stats and recent requests. Ask the owner for one rather than
+`feed.cycles` (each load-more broken down, in ms after Facebook's answer
+finished: rows drawn, new marker added and whether in range, marker fired,
+next request; `busyMs` main-thread long tasks and `ourMs` this extension's
+callbacks in that pause), and the engine's stats and recent requests. Ask the owner for one rather than
 guessing; mock pages behave differently from Facebook. In debug mode the page
 also saves a structure report to `chrome.storage.local` (`debugReport`).
 
@@ -106,6 +109,15 @@ also saves a structure report to `chrome.storage.local` (`debugReport`).
   each (its request asks for 5; asking for more is accepted and ignored, tried
   and removed). In interests mode on "Today's picks" ~1 in 20 matches, so the
   screen fills slowly; category and search pages fill much faster.
+- Today's picks, debug report Dec 8 2026 (interests mode, not scrolling): only
+  ~2 listings/s. Each load cycle ~6.3 s: the request ~2.9 s, then ~3.8 s
+  (2–6.4 s) before Facebook asks again; rows are drawn in 2–3 steps over 1–3 s
+  in that pause. Cause of the pause not known yet (`feed.cycles` measures it).
+- Parallel feed requests (`lab/feed-parallel-probe.js`): copies sent at the
+  same moment return identical listings (same cursor: 12 each; no cursor: 31
+  each), and take as long as one (~2–3 s), so Facebook doesn't slow them.
+  Re-asking Facebook's cursor a moment later shared only 3 of 12 listings with
+  its own answer; a fresh start (no cursor) gave 31, half already on the page.
 
 ## Open ideas (not started)
 - One-click searches for each interest (dense feeds instead of "Today's picks").
