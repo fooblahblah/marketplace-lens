@@ -12,12 +12,13 @@ body { margin: 0; font: 14px sans-serif } #feed { width: 1282px }
 <script>
 let n = 9700, batches = 0;
 const MAX = +new URLSearchParams(location.search).get("max") || 40;   // ?max=: batches available
+const EVERY = +new URLSearchParams(location.search).get("every") || 0; // ?every=N: 1 listing in N shown (default 1 a batch)
 function batch() {
   batches++;
   const r = document.createElement("div"); r.className = "row";
   for (let i = 0; i < 5; i++) {
     const c = document.createElement("div"); c.className = "c";
-    const loc = i === 0 ? "Denver, CO" : "Ships to you";
+    const loc = (EVERY ? n % EVERY === 0 : i === 0) ? "Denver, CO" : "Ships to you";
     c.innerHTML = '<a href="/marketplace/item/' + (++n) + '/"><div class="img"></div><div>$' + n + '</div><div>Item ' + n + '</div><div>' + loc + '</div></a>';
     r.append(c);
   }

@@ -1076,7 +1076,14 @@
    * any empty slots end up at the end of the loaded feed. */
   let compactDirty = false;
   let compactInfo = null;                    // what the last pass did (debug report)
-  const shifted = new Set();                 // elements we've set a translate on
+  // what we've drawn: element -> { dx, dy, sx, sy } (translate, and scale
+  // for placeholders). A pass measures elements where they're drawn and
+  // subtracts these, so it never has to take them off first, and it writes
+  // only what changed: taking every offset off and putting it back made the
+  // browser restyle and re-lay out the whole feed on every pass, and passes
+  // got slower as the feed grew (~1 s per batch at 450 listings).
+  const shifted = new Map();
+  const fillers = new Set();                 // ghosts drawn as loading placeholders
   // A card that's showing keeps its slot: only cards still being checked,
   // or just shown, are placed, into the free slots. Everything is re-packed
   // only after something you do (dismiss, show, hide again, settings).
@@ -1102,19 +1109,43 @@
     compactDirty = false;
     const why = [...dirtyWhy].join(", ");
     dirtyWhy.clear();
-    try { compact(why); } catch (e) { clearShifts(); }
+    try { compact(why); } catch (e) { applyShifts(new Map(), new Set()); }
   }
 
-  function clearShifts() {
-    const before = new Map();
-    for (const el of shifted) {
-      before.set(el, el.style.getPropertyValue("translate"));
+  const shiftValue = (s) => s && (s.dx || s.dy) ? `${s.dx}px ${s.dy}px` : "";
+  // where an element sits with nothing of ours applied (page coordinates)
+  function naturalBox(el, sx, sy) {
+    const r = el.getBoundingClientRect(), s = shifted.get(el);
+    if (!s) return { x: r.left + sx, y: r.top + sy, w: r.width, h: r.height };
+    // translate, then scale from the top left corner (transform-origin 0 0)
+    return { x: r.left - s.dx + sx, y: r.top - s.dy + sy, w: r.width / s.sx, h: r.height / s.sy };
+  }
+  // draw `want` (element -> shift) and `wantFillers`, touching only changes
+  function applyShifts(want, wantFillers) {
+    for (const [el, s] of shifted) {
+      if (want.has(el)) continue;
       el.style.removeProperty("translate");
-      el.style.removeProperty("scale");             // placeholders only
-      el.style.removeProperty("transform-origin");
+      if (s.sx !== 1 || s.sy !== 1) { el.style.removeProperty("scale"); el.style.removeProperty("transform-origin"); }
+      shifted.delete(el);
     }
-    shifted.clear();
-    return before;
+    for (const [el, s] of want) {
+      const old = shifted.get(el);
+      if (old && old.dx === s.dx && old.dy === s.dy && old.sx === s.sx && old.sy === s.sy) continue;
+      if (!old || old.dx !== s.dx || old.dy !== s.dy) {
+        if (s.dx || s.dy) el.style.setProperty("translate", shiftValue(s));
+        else el.style.removeProperty("translate");
+      }
+      const scaled = s.sx !== 1 || s.sy !== 1, wasScaled = old && (old.sx !== 1 || old.sy !== 1);
+      if (scaled) {
+        el.style.setProperty("transform-origin", "0 0");
+        el.style.setProperty("scale", `${s.sx.toFixed(4)} ${s.sy.toFixed(4)}`);
+      } else if (wasScaled) {
+        el.style.removeProperty("scale"); el.style.removeProperty("transform-origin");
+      }
+      shifted.set(el, s);
+    }
+    for (const el of fillers) if (!wantFillers.has(el)) { el.classList.remove("mplens-filler"); fillers.delete(el); }
+    for (const el of wantFillers) if (!fillers.has(el)) { el.classList.add("mplens-filler"); fillers.add(el); }
   }
 
   function slotCells(row) {
@@ -1129,8 +1160,17 @@
   }
 
   function compact(why) {
-    const before = clearShifts();
-    document.querySelectorAll(".mplens-filler").forEach((el) => el.classList.remove("mplens-filler"));
+    const want = new Map(), wantFillers = new Set();
+    try {
+      layOut(why, want, wantFillers);
+    } finally {
+      for (const el of [...want.keys()]) if (!el.isConnected) want.delete(el);
+      applyShifts(want, wantFillers);                // all writes, after all reads
+    }
+  }
+
+  function layOut(why, want, wantFillers) {
+    const before = shifted;                          // what's drawn now (debug: jumps)
     compactInfo = { why, groups: [], breaks: [], rowsRemoved };
     for (const [k, v] of placed) if (!k.isConnected || !v.isConnected) placed.delete(k);
     if (repackNext) { placed.clear(); repackNext = false; }
@@ -1142,13 +1182,11 @@
     compactInfo.rowsRemoved = rowsRemoved;
     if (!rows.length) return;
 
-    // reads: natural positions (no translates applied right now)
+    // reads: natural positions (our shifts subtracted)
     const sx = scrollX, sy = scrollY;
     const info = rows.map((row) => {
       const cells = slotCells(row).map((el) => {
-        const r = el.getBoundingClientRect();
-        return { el, x: r.left + sx, y: r.top + sy, w: r.width, h: r.height,
-                 ghost: el.classList.contains("mplens-ghost") };
+        return { el, ...naturalBox(el, sx, sy), ghost: el.classList.contains("mplens-ghost") };
       }).filter((c) => c.w > 0 && c.h > 0);
       return { row, cells };
     }).filter((r) => r.cells.length);
@@ -1172,12 +1210,11 @@
       }
     }
 
-    // writes
+    // what to draw (written by compact() once everything is measured)
     const draw = (el, dx, dy) => {
-      dx = Math.round(dx); dy = Math.round(dy);
-      const value = dx || dy ? `${dx}px ${dy}px` : "";
-      if (value) { el.style.setProperty("translate", value); shifted.add(el); }
-      return value;
+      const s = { dx: Math.round(dx), dy: Math.round(dy), sx: 1, sy: 1 };
+      if (s.dx || s.dy) want.set(el, s);
+      return shiftValue(s);
     };
     groups.forEach((g, gi) => {
       const slots = g.flatMap((r) => r.cells);
@@ -1229,7 +1266,7 @@
         const value = draw(c.el, slot.x - c.x, slot.y - c.y);
         if (value) moved++;
         // debug: a shown card drawn somewhere new is a visible jump
-        const prev = before.get(c.el) || "";
+        const prev = shiftValue(before.get(c.el));
         const xy = (v) => { const [a = 0, b = 0] = (v || "").split(" ").map(parseFloat); return `${a},${b}`; };
         if (DEBUG && isShown(c.el) && xy(prev) !== xy(value) && before.size) {
           jumped++;
@@ -1253,14 +1290,13 @@
           const ghost = ghosts[i];
           if (!ghost) return;
           draw(ghost.el, slot.x - ghost.x, slot.y - ghost.y);
-          ghost.el.classList.add("mplens-filler");
+          wantFillers.add(ghost.el);
           // the hidden card may be a different size from the slot: scale it,
           // visually only, so placeholders line up with the cards around them
           const sx = slot.w / ghost.w, sy = slot.h / ghost.h;
           if (Math.abs(sx - 1) > 0.01 || Math.abs(sy - 1) > 0.01) {
-            ghost.el.style.setProperty("transform-origin", "0 0");
-            ghost.el.style.setProperty("scale", `${sx.toFixed(4)} ${sy.toFixed(4)}`);
-            shifted.add(ghost.el);
+            const s = want.get(ghost.el) || { dx: 0, dy: 0 };
+            want.set(ghost.el, { dx: s.dx, dy: s.dy, sx: +sx.toFixed(4), sy: +sy.toFixed(4) });
           }
         });
         info.fillers = Math.min(trailing.length, ghosts.length);
@@ -1300,8 +1336,7 @@
     const ahead = shownEnd < bottom + LOOKAHEAD_SCREENS * innerHeight && below < LOOKAHEAD_MAX;
     const markers = [...document.querySelectorAll("[data-mplens-sentinel]")].filter((m) => m.isConnected);
     for (const m of markers) {
-      const r = m.getBoundingClientRect();
-      const y = r.top + scrollY;
+      const y = naturalBox(m, scrollX, scrollY).y;
       let to = end && y > end ? end : y;
       if (ahead) to = Math.min(to, bottom + FB_MARGIN / 2);
       if (to !== y) draw(m, 0, to - y);
