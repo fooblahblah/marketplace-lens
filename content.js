@@ -1250,7 +1250,10 @@
         });
         info.fillers = Math.min(trailing.length, ghosts.length);
       }
-      if (gi === groups.length - 1) info.tail = moveLoadMarker(slots, taken, draw);
+      if (gi === groups.length - 1) {
+        const shown = cards.filter((c) => isShown(c.el)).map((c) => bySlot.get(placed.get(c.el))).filter(Boolean);
+        info.tail = moveLoadMarker(slots, taken, shown, draw);
+      }
       compactInfo.groups.push(info);
     });
   }
@@ -1262,16 +1265,33 @@
   // stalls until you scroll through it. The marker is drawn right below the
   // last visible card instead: the browser checks visibility where an
   // element is drawn, so Facebook keeps loading while you're near the real end.
-  function moveLoadMarker(slots, taken, draw) {
+  //
+  // Look-ahead: Facebook delivers one batch at a time (~2 s, ~13 listings),
+  // and with a strict filter (interests mode) few of them show, so the
+  // screen fills slowly. Until the shown listings reach LOOKAHEAD_SCREENS
+  // below the screen, the marker is drawn just inside Facebook's range, so
+  // loading keeps going in the background while you look, building up a
+  // reserve. It stops after LOOKAHEAD_MAX listings below the screen, in case
+  // almost nothing matches (a tab left open shouldn't load forever).
+  const LOOKAHEAD_SCREENS = 3;
+  const LOOKAHEAD_MAX = 600;
+  const FB_MARGIN = 1000;                    // Facebook's look-ahead for its marker
+  function moveLoadMarker(slots, taken, shown, draw) {
     const used = slots.filter((s) => taken.has(s.el));
     const end = used.length ? Math.max(...used.map((s) => s.y + s.h)) : 0;
+    const bottom = scrollY + innerHeight;
+    const shownEnd = shown.length ? Math.max(...shown.map((s) => s.y + s.h)) : 0;
+    const below = slots.filter((s) => s.y >= bottom).length;
+    const ahead = shownEnd < bottom + LOOKAHEAD_SCREENS * innerHeight && below < LOOKAHEAD_MAX;
     const markers = [...document.querySelectorAll("[data-mplens-sentinel]")].filter((m) => m.isConnected);
     for (const m of markers) {
       const r = m.getBoundingClientRect();
       const y = r.top + scrollY;
-      if (end && y > end) draw(m, 0, end - y);
+      let to = end && y > end ? end : y;
+      if (ahead) to = Math.min(to, bottom + FB_MARGIN / 2);
+      if (to !== y) draw(m, 0, to - y);
     }
-    return { end: Math.round(end), markers: markers.length };
+    return { end: Math.round(end), shownEnd: Math.round(shownEnd), below, ahead, markers: markers.length };
   }
 
   function lca(a, b) {

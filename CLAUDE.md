@@ -29,7 +29,10 @@ server). The README explains the features; this file is the working context.
   screen never move; cards above the screen are packed upward out of sight;
   gaps fill from below; the layout re-runs when scrolling stops; a full
   re-layout only on a settings change or resize (a dismissal or rescore that
-  re-laid everything made the page jump).
+  re-laid everything made the page jump). Look-ahead: Facebook's load marker
+  is drawn just inside its 1000px range until shown cards reach 3 screens
+  below the window (or 600 listings are loaded below it), so the feed keeps
+  loading in the background while you look (`moveLoadMarker`).
 - `background.js`: geocoding (open-meteo, zippopotam), and image requests routed
   by the `imageEngine` setting: `"server"` (HTTP to `server/`) or `"browser"`
   (messages to the offscreen page). Failure codes shown to the user: no-server,
@@ -63,7 +66,7 @@ server). The README explains the features; this file is the working context.
 Headless Chrome over CDP (`test/cdp.mjs`, no dependencies), with an HTTPS mock
 of www.facebook.com and of Facebook's photo host (`test/mock-server.mjs`,
 `test/pages/*.html`). Run with node, e.g. `node test/holes.test.mjs`.
-- No server needed: `holes`, `load-marker`, `engine`, `engine-loading`
+- No server needed: `holes`, `load-marker`, `lookahead`, `repeats`, `engine`, `engine-loading`
   (the engine tests need `vendor/` and `lab/photos/`).
 - Need the GPU server: `interests`, `image-warning`
   (`MPLENS_SERVER=http://host:8000 MPLENS_TOKEN=...`).

@@ -11,6 +11,7 @@ body { margin: 0; font: 14px sans-serif } #feed { width: 1282px }
 </style></head><body><div id="feed"></div>
 <script>
 let n = 9700, batches = 0;
+const MAX = +new URLSearchParams(location.search).get("max") || 40;   // ?max=: batches available
 function batch() {
   batches++;
   const r = document.createElement("div"); r.className = "row";
@@ -29,7 +30,7 @@ function batch() {
     const m = document.createElement("div"); m.className = "marker";
     document.getElementById("feed").append(m);
     const io = new IntersectionObserver((es) => {
-      if (es[0].isIntersecting && batches < 40) { io.disconnect(); setTimeout(batch, 150); }
+      if (es[0].isIntersecting && batches < MAX) { io.disconnect(); setTimeout(batch, 150); }
     }, { rootMargin: "1000px 1000px 1000px 1000px" });
     io.observe(m);
   }, 300);
