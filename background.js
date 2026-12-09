@@ -259,7 +259,7 @@ const IMAGE_OPS = {
 };
 
 async function imageCall(op, body) {
-  const { imageEngine } = await chrome.storage.sync.get({ imageEngine: "server" });
+  const { imageEngine } = await chrome.storage.sync.get({ imageEngine: "browser" });
   const [path, serverMs, browserMs] = IMAGE_OPS[op];
   if (imageEngine === "browser") return engineRequest(op, body, browserMs);
   return imageRequest(path, op === "health" ? null : body, serverMs);

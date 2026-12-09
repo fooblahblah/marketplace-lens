@@ -45,7 +45,7 @@
     // image filter: thumbnails are scored by your GPU service (server/) or by
     // the model in this browser (engine/): imageEngine "server" | "browser"
     imageFilter: false,
-    imageEngine: "server",
+    imageEngine: "browser",
     imageCategories: ["posing"],  // presets from IMAGE_CATEGORIES
     imagePrompts: [],      // your own extra descriptions
     imageLearn: true,      // apply categories learned from your dismissals

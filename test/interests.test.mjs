@@ -24,7 +24,7 @@ const check = (ok, what) => { console.log(`${ok ? "PASS" : "FAIL"}: ${what}`); i
 try {
   const pop = await b.open(`chrome-extension://${b.extId}/popup.html`);
   await sleep(600);
-  await b.ev(`chrome.storage.sync.set({imageFilter: true, imageServer: ${JSON.stringify(SERVER)}, imageCategories: ["posing", "animals"]})
+  await b.ev(`chrome.storage.sync.set({imageFilter: true, imageEngine: "server", imageServer: ${JSON.stringify(SERVER)}, imageCategories: ["posing", "animals"]})
     .then(() => chrome.storage.local.set({imageToken: ${JSON.stringify(TOKEN)}}))`, pop.sessionId);
   const page = await b.open(server.url("interest-cards"));
   const state = () => b.ev(`Object.fromEntries([...document.querySelectorAll("a[data-mplens]")].map(a =>

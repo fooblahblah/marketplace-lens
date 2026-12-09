@@ -39,7 +39,7 @@ const DEFAULTS = {
   imageThreshold: 0.5,
   imageSimilarity: 0.9,
   imageServer: "",
-  imageEngine: "server"           // "server" (your GPU service) or "browser" (engine/)
+  imageEngine: "browser"          // "browser" (engine/, no setup) or "server" (your GPU service)
 };
 
 const LIST_FIELDS = [
@@ -410,7 +410,7 @@ const SERVICE_HINTS = {
 // On opening the popup: if the filter is on, say whether the service works,
 // without asking Chrome for anything (that needs a click on Test)
 function quietImageCheck() {
-  chrome.storage.sync.get({ imageFilter: false, imageServer: "", imageEngine: "server" }, (s) => {
+  chrome.storage.sync.get({ imageFilter: false, imageServer: "", imageEngine: "browser" }, (s) => {
     const browser = s.imageEngine === "browser";
     if (!s.imageFilter || (!browser && !s.imageServer)) return;
     chrome.runtime.sendMessage({ type: "imageHealth" }, (r) => {
