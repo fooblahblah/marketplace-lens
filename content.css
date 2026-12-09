@@ -164,6 +164,8 @@ html:not(.mplens-dismiss-on) .mplens-x { display: none !important; }
   border-color: #f0c453;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4), 0 0 0 3px rgba(240, 196, 83, 0.12);
 }
+#mplens-launcher { touch-action: none; }      /* draggable (content.js) */
+#mplens-launcher.mplens-dragging { cursor: grabbing; transform: none; transition: none; }
 #mplens-launcher .mplens-mark { color: #f0c453; display: block; }
 #mplens-launcher .mplens-count:empty { display: none; }
 #mplens-launcher.mplens-active { color: #f4e3b0; border-color: #8a7330; }

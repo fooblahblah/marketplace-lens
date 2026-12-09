@@ -66,7 +66,7 @@ server). The README explains the features; this file is the working context.
 Headless Chrome over CDP (`test/cdp.mjs`, no dependencies), with an HTTPS mock
 of www.facebook.com and of Facebook's photo host (`test/mock-server.mjs`,
 `test/pages/*.html`). Run with node, e.g. `node test/holes.test.mjs`.
-- No server needed: `holes`, `load-marker`, `lookahead`, `load-cycles`, `repeats`, `engine`, `engine-loading`
+- No server needed: `holes`, `load-marker`, `lookahead`, `load-cycles`, `repeats`, `launcher-drag`, `engine`, `engine-loading`
   (the engine tests need `vendor/` and `lab/photos/`).
 - Need the GPU server: `interests`, `image-warning`
   (`MPLENS_SERVER=http://host:8000 MPLENS_TOKEN=...`).

@@ -1618,6 +1618,95 @@
   /* ---------- launcher + panel ---------- */
   let launcherEl = null, countEl = null, panelEl = null, hiddenPanelEl = null;
 
+  // The pill can be dragged anywhere: where it starts (top right, under
+  // Facebook's bar) it covered the × of Facebook's banners and of cards
+  // scrolling under it. Its spot is kept on this machine, as distances from
+  // the window's right and top edges, and kept inside the window.
+  // the window without its scrollbars: what fixed positions are measured in
+  const vw = () => document.documentElement.clientWidth || innerWidth;
+  const vh = () => document.documentElement.clientHeight || innerHeight;
+  let launcherPos = null;                     // { right, top } once moved
+  function placeLauncher() {
+    if (!launcherEl) return;
+    if (launcherPos) {
+      const r = launcherEl.getBoundingClientRect();
+      const right = Math.min(Math.max(launcherPos.right, 4), vw() - r.width - 4);
+      const top = Math.min(Math.max(launcherPos.top, 4), vh() - r.height - 4);
+      launcherEl.style.right = Math.round(right) + "px";
+      launcherEl.style.top = Math.round(top) + "px";
+    }
+    placePanels();
+  }
+  // panels open next to the pill: below it, or above when it's low in the
+  // window; lined up with its right edge, or its left when it's on the left
+  function placePanels() {
+    for (const p of [panelEl, hiddenPanelEl]) {
+      for (const k of ["top", "bottom", "left", "right", "height", "maxHeight"]) p.style[k] = "";
+    }
+    if (!launcherPos) return;                   // the stylesheet's spot
+    const r = launcherEl.getBoundingClientRect();
+    const below = r.top + r.height / 2 < vh() / 2;
+    const room = Math.max(160, below ? vh() - r.bottom - 20 : r.top - 20);
+    for (const [p, tall, max] of [[panelEl, "height", 660], [hiddenPanelEl, "maxHeight", 620]]) {
+      if (below) p.style.top = Math.round(r.bottom + 8) + "px";
+      else { p.style.top = "auto"; p.style.bottom = Math.round(vh() - r.top + 8) + "px"; }
+      if (r.left + r.width / 2 > vw() / 2) p.style.right = Math.max(4, Math.round(vw() - r.right)) + "px";
+      else { p.style.right = "auto"; p.style.left = Math.max(4, Math.round(r.left)) + "px"; }
+      p.style[tall] = Math.round(Math.min(max, room)) + "px";
+    }
+  }
+  function makeDraggable() {
+    let drag = null, dragged = false;
+    launcherEl.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      const r = launcherEl.getBoundingClientRect();
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, right: vw() - r.right, top: r.top, moved: false };
+      // no native drag (it started one for a link and cancelled ours); the
+      // click still comes
+      e.preventDefault();
+      launcherEl.setPointerCapture(e.pointerId);
+    });
+    launcherEl.addEventListener("dragstart", (e) => e.preventDefault());
+    launcherEl.addEventListener("pointermove", (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (!drag.moved) {
+        if (Math.hypot(dx, dy) < 5) return;       // a click, so far
+        drag.moved = true;
+        launcherEl.classList.add("mplens-dragging");
+        panelEl.classList.remove("open");
+        hiddenPanelEl.classList.remove("open");
+      }
+      launcherPos = { right: drag.right - dx, top: drag.top + dy };
+      placeLauncher();
+    });
+    const end = (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      if (drag.moved) {
+        launcherEl.classList.remove("mplens-dragging");
+        const r = launcherEl.getBoundingClientRect();
+        launcherPos = { right: Math.round(vw() - r.right), top: Math.round(r.top) };
+        try { chrome.storage.local.set({ launcherPos }); } catch (err) {}
+        dragged = true;                           // the click that follows isn't one
+        setTimeout(() => { dragged = false; }, 0);
+      }
+      drag = null;
+    };
+    launcherEl.addEventListener("pointerup", end);
+    launcherEl.addEventListener("pointercancel", end);
+    launcherEl.addEventListener("click", (e) => {
+      if (dragged) { dragged = false; e.stopImmediatePropagation(); }
+    }, true);
+    addEventListener("resize", placeLauncher);
+    try {
+      chrome.storage.local.get("launcherPos", (r) => {
+        if (chrome.runtime.lastError || !r || !r.launcherPos) return;
+        launcherPos = r.launcherPos;
+        placeLauncher();
+      });
+    } catch (err) {}
+  }
+
   function ensureUI() {
     if (launcherEl || !document.body) return;
     // launcher pill = entry point + live status, injected into the page
@@ -1649,6 +1738,7 @@
         (hiddenCells().length > 0 || launcherEl.classList.contains("mplens-warn"));
       const [open, close] = onCount ? [hiddenPanelEl, panelEl] : [panelEl, hiddenPanelEl];
       close.classList.remove("open");
+      placePanels();
       open.classList.toggle("open");
       if (open === hiddenPanelEl && open.classList.contains("open")) renderHiddenPanel();
     });
@@ -1663,6 +1753,7 @@
     root.appendChild(panelEl);
     root.appendChild(hiddenPanelEl);
     root.appendChild(launcherEl);
+    makeDraggable();
   }
 
   let badgeQueued = false;
