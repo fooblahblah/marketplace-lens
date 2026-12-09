@@ -2,18 +2,18 @@
 
 A Chrome/Brave extension that **enforces filters on Facebook Marketplace desktop web** — the location filter that FB largely ignores on desktop, plus keyword and price rules. It works entirely in your own browser: it reads the listing cards already on the page and hides the ones that don't match your rules. Nothing is sent anywhere.
 
+**Installing it?** Follow **[INSTALL.md](INSTALL.md)**: step by step, with pictures, no technical knowledge needed. Or just [download the latest version](https://github.com/fooblahblah/marketplace-lens/releases/latest/download/marketplace-lens.zip).
+
 ## Install (unpacked)
 
-1. Unzip this folder somewhere permanent (don't delete it later — Chrome loads it from disk).
-2. Go to `chrome://extensions` (or `brave://extensions`).
-3. Turn on **Developer mode** (top right).
-4. Click **Load unpacked** and select this folder.
-5. Pin the extension icon and open a Marketplace search page.
+- **From a release** (what most people want): [INSTALL.md](INSTALL.md). The zip on the [Releases page](https://github.com/fooblahblah/marketplace-lens/releases) has everything, including the in-browser image filter's runtime.
+- **From a git clone:** run `scripts/fetch-vendor.sh` (needs npm; fetches `vendor/`, the in-browser image filter's runtime, which isn't in git), then in `chrome://extensions` turn on **Developer mode** and **Load unpacked** the clone's folder.
+- **Making a release:** `scripts/package.sh` builds `dist/marketplace-lens.zip` from the committed files plus `vendor/`; attach it to a GitHub Release under that name, so the download link above always gets the newest one. `node scripts/install-screenshots.mjs <unzipped folder>` remakes the pictures in INSTALL.md.
 
 ## Two ways to open settings
 
 - The **toolbar icon** opens the popup.
-- A **launcher pill** sits at the **top-right** of every Marketplace page, just under Facebook's nav bar — click it to open the same settings panel right there in the page. It reads "Filters" at rest, shows the hidden count when active, and spins "filtering…" while geocoding.
+- A **launcher pill** sits at the **top-right** of every Marketplace page, just under Facebook's nav bar — click the magnifier to open the same settings panel right there in the page, or the "n hidden" count for the list of what's hidden. It reads "Filters" at rest, shows the hidden count when active, and spins "filtering…" while geocoding. **Drag it** anywhere if it covers something; it stays there (per computer).
 
 While the strict radius is geocoding cities, the pill spins and reads **"filtering…"**, then settles to the hidden count — so you can always tell it's working rather than stuck. City lookups run in parallel (up to 5 at once) and are cached, so the first filter on a new area is quick and repeats are instant.
 
@@ -75,7 +75,7 @@ Pick what to hide with the **Hide photos of** checkboxes: *women posing or model
 
 ### Without a server: in this browser
 
-Under **Check photos with**, choose **this browser (no server)** to run the image filter on your own computer's graphics chip instead. Nothing is installed and no photo leaves your computer. Click **Test** once: Chrome asks to let the extension load Facebook's photos, and the image model (SigLIP 2 base, 372 MB) downloads from Hugging Face and is cached. Descriptions you type yourself need its text half too (283 MB, downloaded the first time one is used); the built-in ones don't.
+**Check photos with** is **this browser (no server)** by default: the image filter runs on your own computer's graphics chip. Nothing is installed and no photo leaves your computer. Click **Test** once: Chrome asks to let the extension load Facebook's photos, and the image model (SigLIP 2 base, 372 MB) downloads from Hugging Face and is cached. Descriptions you type yourself need its text half too (283 MB, downloaded the first time one is used); the built-in ones don't.
 
 It needs WebGPU (current Chrome on most laptops and desktops with a graphics chip from the last several years; Macs with Apple silicon). Without it the popup says so: running the model on the CPU would take about a second per photo. Measured: ~50 ms per photo on an Intel Arc laptop chip, ~4 ms on an RTX 4090; a batch of 16 listings fills in within a second or so.
 

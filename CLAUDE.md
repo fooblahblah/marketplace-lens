@@ -58,6 +58,13 @@ server). The README explains the features; this file is the working context.
   `scripts/export-browser-model.sh` (needs a GPU box with the server checkout).
 - `server/`: FastAPI image service (`app.py`), plus experiment scripts
   (`probe_*.py`, `compare_models.py`, `check_bench.py`, `export_browser_model.py`).
+- Sharing: friends install from a GitHub Release (`INSTALL.md`, written for
+  non-technical people, screenshots in `docs/install/` from
+  `scripts/install-screenshots.mjs`). `scripts/package.sh` builds
+  `dist/marketplace-lens.zip` (HEAD + `vendor/`); the asset name has no
+  version so `releases/latest/download/marketplace-lens.zip` always works.
+  Bump `manifest.json` "version" per release. The fork's default branch is
+  `feature/in-browser-engine`. The image filter defaults to "this browser".
 - `lab/`: in-browser experiments (`bench.html` speed/correctness, `e2e.html`
   whole chain); `lab/fetch-photos.py` downloads Commons test photos to
   `lab/photos/` (gitignored).
