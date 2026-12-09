@@ -112,13 +112,20 @@ Things to try first:
   (for example "24 hidden"). Click that text for the list; **Show** brings one back.
 - **Move the button** if it covers something: press on it and drag it anywhere. It stays
   where you put it.
-- **Filter by photo:** under **Image filter**, tick **Hide listings by their photo** and
-  click **Test**. When Chrome asks for permission, click **Allow**. The first time, it
-  downloads its picture model (372 MB, once), so give it a minute.
+- **Filter by photo:** scroll down to **Image filter**, tick **Hide listings by their photo**
+  and click **Test**. The first time, it downloads its picture model (372 MB, once): the
+  settings show how far along it is. When it's done they show a green ✓ line.
+
+  ![The Image filter settings: "Hide listings by their photo" ticked, and the Test button](docs/install/5-image-filter.png)
+
   - To see **only** what you're shopping for, tick **Show only listings matching my
     interests** and write one per line, for example `a photo of a mountain bike`.
     Things you type need one more download (283 MB) the first time.
-  - This needs a reasonably recent computer. If yours can't do it, the settings say so.
+  - It runs on your computer's graphics chip, and nothing leaves your computer.
+  - **It says it "can't use the graphics chip"?** In Chrome, click the **⋮** menu (top
+    right) → **Settings** → **System**, turn on **Use graphics acceleration when
+    available**, and click **Relaunch**. Then click **Test** again. Some older computers
+    can't run it at all; everything else in Marketplace Lens still works.
 
 ---
 

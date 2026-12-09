@@ -78,4 +78,13 @@ try {
     clip: { x: 0, y: 0, width: Math.ceil(w), height: h, scale: 1 } }, pop.sessionId);
   writeFileSync(resolve(out, "4-settings.png"), Buffer.from(data, "base64"));
   console.log("wrote 4-settings.png");
+
+  // the Image filter section, with the filter ticked (as the guide says)
+  await b.ev(`document.getElementById("imageFilter").checked = true`, pop.sessionId);
+  const box = await b.ev(`(() => { const sec = document.getElementById("imageFilter").closest("section");
+    const r = sec.getBoundingClientRect(); return { y: Math.round(r.top + scrollY), h: Math.ceil(r.height), w: Math.ceil(document.body.getBoundingClientRect().width) }; })()`, pop.sessionId);
+  const shot5 = await b.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: true,
+    clip: { x: 0, y: box.y, width: box.w, height: box.h, scale: 1 } }, pop.sessionId);
+  writeFileSync(resolve(out, "5-image-filter.png"), Buffer.from(shot5.data, "base64"));
+  console.log("wrote 5-image-filter.png");
 } finally { b.kill(); }
