@@ -15,13 +15,21 @@ const RECT = (sel) => `(() => { const e = document.querySelector(${JSON.stringif
   const r = e.getBoundingClientRect(); return { x: Math.round(r.left), y: Math.round(r.top), r: Math.round(r.right), b: Math.round(r.bottom),
   open: e.classList.contains("open"), vis: getComputedStyle(e).opacity !== "0" }; })()`;
 try {
-  const page = await b.open(server.url("holes"));
+  const page = await b.open(server.url("late-marker") + "?max=8");    // 4 of 5 listings hidden
   const s = page.sessionId;
   await sleep(2500);
   const mouse = (type, x, y) => b.send("Input.dispatchMouseEvent",
     { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 }, s);
   const start = await b.ev(RECT("#mplens-launcher"), s);
   const sx = Math.round((start.x + start.r) / 2), sy = Math.round((start.y + start.b) / 2);
+  const click = async (x, y) => { await mouse("mousePressed", x, y); await mouse("mouseReleased", x, y); await sleep(400); };
+  const opened = async () => ({ settings: (await b.ev(RECT("#mplens-panel"), s)).open, hidden: (await b.ev(RECT("#mplens-hidden-panel"), s)).open });
+  const countText = await b.ev(`document.querySelector("#mplens-launcher .mplens-count").textContent`, s);
+  // before any drag: the count opens the list of hidden listings
+  await click(start.r - 20, sy);
+  let o = await opened();
+  check(o.hidden && !o.settings, `a click on the count ("${countText}") opens the hidden list`);
+  await b.ev("document.body.click()", s); await sleep(300);    // closes panels
   // drag the pill to the lower left
   const tx = 200, ty = 380;
   await mouse("mousePressed", sx, sy);
@@ -43,7 +51,12 @@ try {
   check(p2.open, "a click still opens the settings panel");
   check(Math.abs(p2.x - moved.x) <= 4 && (Math.abs(p2.y - (moved.b + 8)) <= 2 || Math.abs(p2.b - (moved.y - 8)) <= 2) && p2.b <= h && p2.y >= 0,
         `the panel opens beside the pill (panel ${p2.x},${p2.y}–${p2.b}; pill ${moved.x},${moved.y}–${moved.b}; window ${h})`);
-  await mouse("mousePressed", 700, 20); await mouse("mouseReleased", 700, 20);
+  await b.ev("document.body.click()", s); await sleep(300);    // closes panels
+  // after the drag: the count still opens the hidden list
+  await click(moved.r - 20, my);
+  o = await opened();
+  check(o.hidden && !o.settings, "after the drag, a click on the count still opens the hidden list");
+  await b.ev("document.body.click()", s); await sleep(300);    // closes panels
 
   // kept after a reload
   await b.send("Page.reload", {}, s);

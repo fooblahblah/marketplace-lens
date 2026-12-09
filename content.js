@@ -1626,6 +1626,9 @@
   const vw = () => document.documentElement.clientWidth || innerWidth;
   const vh = () => document.documentElement.clientHeight || innerHeight;
   let launcherPos = null;                     // { right, top } once moved
+  // what was pressed: while the pill holds the pointer (for dragging) the
+  // click is reported on the pill itself, not the part you clicked
+  let launcherPressed = null;
   function placeLauncher() {
     if (!launcherEl) return;
     if (launcherPos) {
@@ -1661,6 +1664,7 @@
       if (e.button !== 0) return;
       const r = launcherEl.getBoundingClientRect();
       drag = { id: e.pointerId, x: e.clientX, y: e.clientY, right: vw() - r.right, top: r.top, moved: false };
+      launcherPressed = e.target;
       // no native drag (it started one for a link and cancelled ours); the
       // click still comes
       e.preventDefault();
@@ -1734,7 +1738,9 @@
     // what's hidden on this page
     launcherEl.addEventListener("click", (e) => {
       e.stopPropagation();
-      const onCount = e.target.closest(".mplens-count") &&
+      const target = launcherPressed && launcherEl.contains(launcherPressed) ? launcherPressed : e.target;
+      launcherPressed = null;
+      const onCount = target.closest(".mplens-count") &&
         (hiddenCells().length > 0 || launcherEl.classList.contains("mplens-warn"));
       const [open, close] = onCount ? [hiddenPanelEl, panelEl] : [panelEl, hiddenPanelEl];
       close.classList.remove("open");
