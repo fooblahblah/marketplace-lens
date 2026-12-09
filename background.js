@@ -122,51 +122,24 @@ async function cachedGeocodePlace(place) {
   return res;
 }
 
-/* ---------- image service (server/, on your own GPU machine) ----------
- * Called from here rather than the content script: an https Facebook page
- * may not call a plain-http address on your network, the extension may (once
- * you grant it that host in the popup). The token stays in storage.local. */
-// Failures carry a code so the page and popup can say what's wrong:
-// no-server, no-access (Chrome hasn't allowed the address), unreachable,
-// slow, token, error.
+// Image filter failures carry a code so the page and popup can say what's
+// wrong: no-access (Chrome isn't letting it load Facebook's photos), no-gpu
+// (no WebGPU), no-runtime (vendor/ missing), loading (model still
+// downloading), slow, error.
 class ServiceError extends Error {
   constructor(code, message) { super(message); this.code = code; }
 }
 
-async function imageRequest(path, body, timeoutMs) {
-  const { imageServer } = await chrome.storage.sync.get({ imageServer: "" });
-  const { imageToken } = await chrome.storage.local.get({ imageToken: "" });
-  if (!imageServer) throw new ServiceError("no-server", "no image service address is set");
-  let url;
-  try { url = new URL(imageServer.replace(/\/+$/, "") + path); }
-  catch (e) { throw new ServiceError("no-server", "the image service address isn't valid"); }
-  // Chrome blocks the request outright without this; say so instead of failing quietly
-  const origin = `${url.protocol}//${url.hostname}/*`;
-  if (!(await chrome.permissions.contains({ origins: [origin] }))) {
-    throw new ServiceError("no-access", `Chrome isn't letting the extension reach ${url.host}`);
-  }
-  let r;
-  try {
-    r = await fetch(url, {
-      method: body ? "POST" : "GET",
-      headers: { "Content-Type": "application/json", "X-Mplens-Token": imageToken },
-      body: body ? JSON.stringify(body) : undefined,
-      signal: AbortSignal.timeout(timeoutMs)
-    });
-  } catch (e) {
-    throw e && e.name === "TimeoutError"
-      ? new ServiceError("slow", `the image service at ${url.host} is too slow to answer`)
-      : new ServiceError("unreachable", `can't reach the image service at ${url.host}`);
-  }
-  if (r.status === 401) throw new ServiceError("token", "the image service rejected the token");
-  if (!r.ok) throw new ServiceError("error", `the image service answered HTTP ${r.status}`);
-  return r.json();
-}
+// Settings and the token from the GPU-server days (the image filter now only
+// runs in this browser)
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.storage.sync.remove(["imageServer", "imageEngine"]);
+  chrome.storage.local.remove("imageToken");
+});
 
-/* ---------- image filter in this browser (engine/, offscreen.html) ----------
- * No server: the model runs on this computer's graphics chip in a hidden
- * extension page, which stays open so the model stays loaded. Extra failure
- * codes: no-gpu (no WebGPU), loading (model still downloading). */
+/* ---------- image filter (engine/, offscreen.html) ----------
+ * The model runs on this computer's graphics chip in a hidden extension
+ * page, which stays open so the model stays loaded. */
 const PHOTO_ORIGINS = ["https://*.fbcdn.net/*"];
 let creatingOffscreen = null;
 
@@ -249,21 +222,9 @@ async function engineRequest(op, body, timeoutMs) {
   return r;
 }
 
-// op -> [server path, server timeout, browser timeout]
-const IMAGE_OPS = {
-  score: ["/score", 2800, 25000],
-  addExamples: ["/examples", 8000, 25000],
-  removeExamples: ["/examples/remove", 8000, 8000],
-  learned: ["/learned", 8000, 15000],
-  health: ["/health", 5000, 20000]
-};
-
-async function imageCall(op, body) {
-  const { imageEngine } = await chrome.storage.sync.get({ imageEngine: "browser" });
-  const [path, serverMs, browserMs] = IMAGE_OPS[op];
-  if (imageEngine === "browser") return engineRequest(op, body, browserMs);
-  return imageRequest(path, op === "health" ? null : body, serverMs);
-}
+// op -> how long it may take (the first photos wait for the model to load)
+const IMAGE_TIMEOUTS = { score: 25000, addExamples: 25000, removeExamples: 8000, learned: 15000, health: 20000 };
+const imageCall = (op, body) => engineRequest(op, body, IMAGE_TIMEOUTS[op]);
 
 // which page asked (the in-browser engine drops a reloaded page's queued photos)
 function pageOf(sender) {

@@ -1,5 +1,5 @@
-// Switching to the image filter in this browser while a Marketplace page is
-// open, with the model still to download (throttled to ~3 MB/s, ~2 minutes):
+// Turning the image filter on while a Marketplace page is open, with the
+// model still to download (throttled to ~3 MB/s, ~2 minutes):
 // cards wait while it loads (up to a minute), are then shown with a warning,
 // and are checked again once the model is ready, without blanking meanwhile.
 // Same needs as test/engine.test.mjs (photos, vendor/, MPLENS_CHROME_ARGS).
@@ -16,9 +16,6 @@ const dir = join(tmp, "mplens-engine-loading-ext");
 rmSync(dir, { recursive: true, force: true });
 mkdirSync(dir, { recursive: true });
 cpSync(src, dir, { recursive: true, filter: (p) => !/\/(server|test|lab|scripts|\.git)(\/|$)/.test(p.slice(src.length)) });
-const m = JSON.parse(readFileSync(join(dir, "manifest.json")));
-m.host_permissions.push("https://*.fbcdn.net/*");
-writeFileSync(join(dir, "manifest.json"), JSON.stringify(m));
 
 const server = startMockServer(8765, { photosDir: join(src, "lab", "photos") });
 let failures = 0;
@@ -27,19 +24,17 @@ const b = await launch({ extension: dir, args: [...server.chromeArgs, ...ARGS] }
 try {
   const pop = await b.open(`chrome-extension://${b.extId}/popup.html`);
   await sleep(600);
-  await b.ev(`chrome.storage.sync.set({ imageFilter: true, imageEngine: "server", imageServer: "",
-    imageCategories: ["posing", "animals"], imageInterestsOn: true })
+  await b.ev(`chrome.storage.sync.set({ imageFilter: false, imageCategories: ["posing", "animals"], imageInterestsOn: true })
     .then(() => chrome.storage.local.set({ engineDevice: ${JSON.stringify(process.env.MPLENS_ENGINE_DEVICE || "")} }))`, pop.sessionId);
   const page = await b.open(server.url("engine-cards"));
   await sleep(3000);
-  // open the engine's page without loading the model, slow its network, then switch
-  await b.ev(`chrome.storage.sync.set({ imageEngine: "browser" })
-    .then(() => new Promise((r) => chrome.runtime.sendMessage({ type: "imageHealth" }, r)))`, pop.sessionId);
+  // open the engine's page without loading the model, slow its network, then turn the filter on
+  await b.ev(`new Promise((r) => chrome.runtime.sendMessage({ type: "imageHealth" }, r))`, pop.sessionId);
   const off = (await b.send("Target.getTargets")).targetInfos.find((t) => t.url.includes("offscreen.html"));
   const { sessionId: offS } = await b.send("Target.attachToTarget", { targetId: off.targetId, flatten: true });
   await b.send("Network.enable", {}, offS);
   await b.send("Network.emulateNetworkConditions", { offline: false, latency: 20, downloadThroughput: 3e6, uploadThroughput: 1e6 }, offS);
-  await b.ev(`chrome.storage.sync.set({ imageEngine: "server" }).then(() => chrome.storage.sync.set({ imageEngine: "browser" }))`, pop.sessionId);
+  await b.ev(`chrome.storage.sync.set({ imageFilter: true })`, pop.sessionId);
 
   const t0 = Date.now(), log = [];
   let ready = 0;

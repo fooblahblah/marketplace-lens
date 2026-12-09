@@ -1,6 +1,6 @@
 # Privacy Policy — Marketplace Lens
 
-_Last updated: 2026-05-29_
+_Last updated: 2026-12-09_
 
 Marketplace Lens is a browser extension that filters Facebook Marketplace
 listings locally in your browser. This policy explains exactly what it does and
@@ -49,12 +49,20 @@ sent to the developer.
 
 ## Optional image filter
 
-If you turn on the image filter, the extension sends each listing's ID,
-title and thumbnail address to the image service **you** configure, normally a
-machine on your own network. That service downloads the thumbnail from
-Facebook's image CDN to score it. Nothing goes to the developer or any other
-third party. The service's token is stored only in this browser
-(`chrome.storage.local`).
+If you turn on the image filter, the extension scores listing thumbnails on
+**your own computer**, with an image model running in your browser on your
+graphics chip. To do that it:
+
+- loads each listing's thumbnail from Facebook's image servers
+  (`*.fbcdn.net`), the same pictures the Marketplace page itself shows;
+- downloads the image model once from **Hugging Face** (`huggingface.co`,
+  372 MB, plus 283 MB the first time you type your own description). These
+  are plain file downloads; nothing about you or your browsing is sent.
+
+The photos, their scores, the listings you dismiss with × (used as examples)
+and your descriptions stay in this browser (IndexedDB and
+`chrome.storage.local`). Nothing goes to the developer or any other third
+party.
 
 ## What we do NOT do
 
@@ -62,14 +70,18 @@ third party. The service's token is stored only in this browser
 - No advertising or ad injection.
 - No tracking or fingerprinting.
 - No collection of facial images or personal identifiers. (The optional image
-  filter processes listing thumbnails only on the machine you run it on.)
+  filter processes listing thumbnails only on your own computer.)
 - No remotely-hosted code.
 
 ## Permissions
 
 - **Access to facebook.com** — to read, hide, and re-query Marketplace listings.
+- **Access to Facebook's image servers (fbcdn.net)** — so the image filter can
+  load listing thumbnails.
+- **Offscreen document** — to run the image filter's model in the background.
 - **Access to the geocoding services above** — for distance filtering.
 - **Storage** — to save your filter preferences.
+- **Clipboard (write)** — for the "Copy debug report" button (Debug mode only).
 
 ## Contact
 

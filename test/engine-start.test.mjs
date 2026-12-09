@@ -22,7 +22,7 @@ const b = await launch({ extension: dir });
 try {
   const pop = await b.open(`chrome-extension://${b.extId}/popup.html`);
   await sleep(500);
-  await b.ev(`chrome.storage.sync.set({ imageFilter: true, imageEngine: "browser" })`, pop.sessionId);
+  await b.ev(`chrome.storage.sync.set({ imageFilter: true })`, pop.sessionId);
   const res = await b.ev(`(async () => {
     const t0 = Date.now(), out = [];
     const ask = (delay) => new Promise((r) => setTimeout(() => chrome.runtime.sendMessage({ type: "imageHealth" },

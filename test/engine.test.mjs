@@ -1,5 +1,4 @@
-// The image filter in this browser (engine/): no server, the model runs in
-// Chrome. Needs the test photos (python3 lab/fetch-photos.py lab/photos) and
+// The image filter (engine/): the model runs in Chrome. Needs the test photos (python3 lab/fetch-photos.py lab/photos) and
 // vendor/ (scripts/fetch-vendor.sh). Downloads the 372 MB model each run.
 //   node test/engine.test.mjs
 // WebGPU in headless Chrome needs flags, e.g. on Linux:
@@ -19,16 +18,17 @@ if (!existsSync(join(src, "vendor", "transformers.min.js"))) { console.error("no
 const DEVICE = process.env.MPLENS_ENGINE_DEVICE || "";
 const ARGS = (process.env.MPLENS_CHROME_ARGS || "").split(" ").filter(Boolean);
 
-// a copy of the extension, optionally allowed Facebook's photos
+// a copy of the extension; allowPhotos false takes away Facebook's photos
+// (required in the manifest, but Chrome lets you limit an extension's sites)
 function extensionCopy(name, allowPhotos, { noVendor = false } = {}) {
   const dir = join(tmp, name);
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
   cpSync(src, dir, { recursive: true, filter: (p) => !/\/(server|test|lab|scripts|\.git)(\/|$)/.test(p.slice(src.length)) &&
     !(noVendor && /^\/vendor(\/|$)/.test(p.slice(src.length))) });
-  if (allowPhotos) {
+  if (!allowPhotos) {
     const m = JSON.parse(readFileSync(join(dir, "manifest.json")));
-    m.host_permissions.push("https://*.fbcdn.net/*");
+    m.host_permissions = m.host_permissions.filter((h) => !/fbcdn/.test(h));
     writeFileSync(join(dir, "manifest.json"), JSON.stringify(m, null, 2));
   }
   return dir;
@@ -37,7 +37,7 @@ function extensionCopy(name, allowPhotos, { noVendor = false } = {}) {
 const server = startMockServer(8765, { photosDir: photos });
 let failures = 0;
 const check = (ok, what) => { console.log(`${ok ? "PASS" : "FAIL"}: ${what}`); if (!ok) failures++; };
-const SETTINGS = { imageFilter: true, imageEngine: "browser", imageServer: "", imageCategories: ["posing", "animals"],
+const SETTINGS = { imageFilter: true, imageCategories: ["posing", "animals"],
                    imageInterestsOn: true, imageLearn: true };
 const ask = (b, s, msg) => b.ev(`new Promise((r) => chrome.runtime.sendMessage(${JSON.stringify(msg)}, r))`, s);
 

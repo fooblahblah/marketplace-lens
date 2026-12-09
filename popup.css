@@ -285,6 +285,8 @@ select option { background: var(--panel); }
 
 .check.strong { font-weight: 600; margin-top: 0; margin-bottom: 10px; }
 .row.tight { margin-bottom: 8px; }
+.engine-row { align-items: flex-start; }
+.engine-row .note { flex: 1; margin: 0; }
 
 /* live page-eligibility status under Recency */
 .page-status {

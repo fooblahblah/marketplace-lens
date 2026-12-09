@@ -37,10 +37,11 @@ const DEFAULTS = {
     "a photo of riding gear or a helmet"
   ],
   imageThreshold: 0.5,
-  imageSimilarity: 0.9,
-  imageServer: "",
-  imageEngine: "browser"          // "browser" (engine/, no setup) or "server" (your GPU service)
+  imageSimilarity: 0.9
 };
+// settings from the GPU-server days, removed when the extension updates
+// (background.js) and on "Clear all"
+const OLD_KEYS = ["imageServer", "imageEngine"];
 
 const LIST_FIELDS = [
   "locationAllow",
@@ -55,8 +56,7 @@ const BOOL_FIELDS = [
 ];
 const NUM_FIELDS = ["priceMin", "priceMax", "radiusMiles", "imageThreshold", "imageSimilarity"];
 const SELECT_FIELDS = ["recency"];          // numeric values
-const CHOICE_FIELDS = ["hideStyle", "imageEngine"];   // string values
-const TEXT_FIELDS = ["imageServer"];
+const CHOICE_FIELDS = ["hideStyle"];        // string values
 // one prompt per line, case and commas kept (unlike the keyword lists)
 const LINE_FIELDS = ["imagePrompts", "imageInterests"];
 // the image descriptions shipped before categories existed (now the "posing" preset)
@@ -88,8 +88,6 @@ function load() {
     NUM_FIELDS.forEach((k) => ($(k).value = s[k] == null ? "" : s[k]));
     SELECT_FIELDS.forEach((k) => ($(k).value = String(s[k] ?? 0)));
     CHOICE_FIELDS.forEach((k) => ($(k).value = s[k] ?? DEFAULTS[k]));
-    TEXT_FIELDS.forEach((k) => ($(k).value = s[k] || ""));
-    syncEngine();
     // descriptions saved before categories existed: the built-in ones become
     // the "posing" preset; lines you wrote yourself stay in your own list
     let cats = s.imageCategories || DEFAULTS.imageCategories;
@@ -116,7 +114,6 @@ function collect() {
   });
   SELECT_FIELDS.forEach((k) => (out[k] = Number($(k).value)));
   CHOICE_FIELDS.forEach((k) => (out[k] = $(k).value));
-  TEXT_FIELDS.forEach((k) => (out[k] = $(k).value.trim()));
   LINE_FIELDS.forEach((k) => (out[k] = $(k).value.split("\n").map((l) => l.trim()).filter(Boolean)));
   out.imageCategories = [...document.querySelectorAll("[data-image-cat]:checked")].map((el) => el.dataset.imageCat);
   return out;
@@ -144,7 +141,7 @@ document.addEventListener("DOMContentLoaded", () => {
   load();
 
   // text/number inputs: debounced auto-save
-  [...LIST_FIELDS, ...NUM_FIELDS, ...TEXT_FIELDS, ...LINE_FIELDS].forEach((k) =>
+  [...LIST_FIELDS, ...NUM_FIELDS, ...LINE_FIELDS].forEach((k) =>
     $(k).addEventListener("input", scheduleSave)
   );
   // toggles: save immediately (the image filter first asks for host access)
@@ -155,9 +152,8 @@ document.addEventListener("DOMContentLoaded", () => {
   document.querySelectorAll("[data-image-cat]").forEach((el) => el.addEventListener("change", save));
 
   $("clear").addEventListener("click", () => {
-    // keep the image service address; everything else goes back to defaults
-    const { imageServer, imageEngine, ...rest } = DEFAULTS;
-    chrome.storage.sync.set(rest, () => {
+    chrome.storage.sync.remove(OLD_KEYS);
+    chrome.storage.sync.set(DEFAULTS, () => {
       load();
       flashSaved();
     });
@@ -197,10 +193,6 @@ document.addEventListener("DOMContentLoaded", () => {
   refreshLearned();
   quietImageCheck();
   $("imageLearn").addEventListener("change", () => setTimeout(refreshLearned, 400));
-  chrome.storage.local.get({ imageToken: "" }, ({ imageToken }) => ($("imageToken").value = imageToken));
-  $("imageToken").addEventListener("input", () => {
-    chrome.storage.local.set({ imageToken: $("imageToken").value.trim() });
-  });
   $("imageFilter").addEventListener("change", async (e) => {
     if (e.target.checked && !(await grantImageAccess())) e.target.checked = false;
     syncImageBody();
@@ -209,11 +201,6 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   $("imageTest").addEventListener("click", async () => {
     if (await grantImageAccess()) testImageService();
-  });
-  $("imageEngine").addEventListener("change", () => {
-    syncEngine();
-    setImageStatus("");
-    setTimeout(quietImageCheck, 300);
   });
 
   // ---- debug report: this tab's timings + the image engine's, to paste in a bug report
@@ -303,13 +290,6 @@ function refreshMemory() {
 // to be filled in before it can be turned on.
 function syncImageBody() {}
 
-// the server's address and token only matter when photos go to the server
-function syncEngine() {
-  const browser = $("imageEngine").value === "browser";
-  $("serverFields").hidden = browser;
-  $("browserNote").hidden = !browser;
-}
-
 // Categories the image service learned from your dismissals, each with its
 // evidence and a switch (turned-off keys live in imageLearnedOff).
 function refreshLearned() {
@@ -359,37 +339,18 @@ function setImageStatus(text, kind) {
   st.scrollIntoView({ block: "nearest", behavior: "smooth" });
 }
 
-// The extension may only call the image service once you allow that host.
-// Must run inside the click/change handler (a user gesture).
-async function grantServerAccess() {
-  let origin;
-  try {
-    const u = new URL($("imageServer").value.trim());
-    if (u.protocol !== "http:" && u.protocol !== "https:") throw new Error();
-    origin = `${u.protocol}//${u.hostname}/*`;      // match patterns can't carry a port
-  } catch (e) {
-    setImageStatus("enter the image service address first (e.g. http://192.168.1.50:8000), then the token", "err");
-    $("imageServer").focus();
-    return false;
-  }
-  save();                                          // the background reads it from storage
-  let ok = false, failed = false;
-  try { ok = await chrome.permissions.request({ origins: [origin] }); }
-  catch (e) { failed = true; }
-  if (failed) setImageStatus("Chrome couldn't ask for access here: use the toolbar icon's popup for this step", "err");
-  else if (!ok) setImageStatus("access to that address was not allowed", "err");
-  return ok;
-}
-
-// In this browser the extension needs Facebook's photo host instead.
-// Must run inside the click/change handler (a user gesture).
+// Facebook's photos are a required permission (manifest), so this only asks
+// if it was taken away (Chrome lets you limit an extension's site access).
+// Asking needs a click (a user gesture), and works only in the toolbar popup.
 async function grantImageAccess() {
-  if ($("imageEngine").value !== "browser") return grantServerAccess();
   save();
+  const origins = ["https://*.fbcdn.net/*"];
+  if (await chrome.permissions.contains({ origins })) return true;
   let ok = false;
-  try { ok = await chrome.permissions.request({ origins: ["https://*.fbcdn.net/*"] }); }
+  try { ok = await chrome.permissions.request({ origins }); }
   catch (e) {
-    setImageStatus("Chrome couldn't ask for access here: use the toolbar icon's popup for this step", "err");
+    setImageStatus("Chrome needs your OK to load Facebook's photos: click the extension's icon in the toolbar " +
+                   "(puzzle piece → Marketplace Lens) and click Test there", "err");
     return false;
   }
   if (!ok) setImageStatus("access to Facebook's photos was not allowed", "err");
@@ -397,27 +358,24 @@ async function grantImageAccess() {
 }
 
 const SERVICE_HINTS = {
-  "no-access": "click Test to allow access",
-  "no-gpu": "choose \"my GPU server\" instead",
-  "no-runtime": "run scripts/fetch-vendor.sh in the extension's folder, then reload the extension",
+  "no-access": "click Test to allow it",
+  "no-gpu": "in Chrome's Settings → System, turn on \"Use graphics acceleration when available\" and relaunch Chrome; " +
+            "some older computers can't run it at all",
+  "no-runtime": "the extension's folder is incomplete: download it again, or run scripts/fetch-vendor.sh in a copy from git",
   "loading": "click Test to see its progress",
-  "no-server": "enter the address above",
-  "token": "check the token below",
-  "unreachable": "is it running?",
-  "slow": "it may be busy"
+  "slow": "this computer may be busy"
 };
 
 // On opening the popup: if the filter is on, say whether the service works,
 // without asking Chrome for anything (that needs a click on Test)
 function quietImageCheck() {
-  chrome.storage.sync.get({ imageFilter: false, imageServer: "", imageEngine: "browser" }, (s) => {
-    const browser = s.imageEngine === "browser";
-    if (!s.imageFilter || (!browser && !s.imageServer)) return;
+  chrome.storage.sync.get({ imageFilter: false }, (s) => {
+    if (!s.imageFilter) return;
     chrome.runtime.sendMessage({ type: "imageHealth" }, (r) => {
       if (chrome.runtime.lastError || !r) return;
       if (r.error) setImageStatus(`⚠ not working: ${r.error}` + (SERVICE_HINTS[r.code] ? ` (${SERVICE_HINTS[r.code]})` : ""), "err");
-      else if (browser && r.state === "loading") setImageStatus(`loading the image model: ${r.progress}%…`);
-      else if (browser && r.state !== "ready") setImageStatus(`${r.device} · the model loads when Marketplace needs it (or click Test)`);
+      else if (r.state === "loading") setImageStatus(`loading the image model: ${r.progress}%…`);
+      else if (r.state !== "ready") setImageStatus(`${r.device} · the model loads when Marketplace needs it (or click Test)`);
       else setImageStatus(healthLine(r), "ok");
     });
   });
@@ -427,23 +385,21 @@ const healthLine = (r) => `✓ ${r.device} · ${r.cached} photos cached · ${r.u
 
 let testPoll = null;
 function testImageService() {
-  const browser = $("imageEngine").value === "browser";
-  setImageStatus(browser ? "loading the image model…" : "contacting the image service…");
+  setImageStatus("loading the image model…");
   clearTimeout(testPoll);
-  // give the debounced saves (address, token) a moment to land
-  const ask = (first) => {
-    chrome.runtime.sendMessage({ type: "imageHealth", load: browser }, (r) => {
+  const ask = () => {
+    chrome.runtime.sendMessage({ type: "imageHealth", load: true }, (r) => {
       if (chrome.runtime.lastError || !r) setImageStatus("no answer from the extension", "err");
       else if (r.error) setImageStatus("can't use it: " + r.error + (SERVICE_HINTS[r.code] ? ` (${SERVICE_HINTS[r.code]})` : ""), "err");
-      else if (browser && r.state !== "ready") {
+      else if (r.state !== "ready") {
         // first time: a 372 MB download; afterwards a few seconds from the cache
         setImageStatus(r.progress ? `downloading the image model: ${r.progress}% of 372 MB (only the first time)…`
                                   : "loading the image model…");
-        testPoll = setTimeout(() => ask(false), 1000);
+        testPoll = setTimeout(ask, 1000);
       } else setImageStatus(healthLine(r), "ok");
     });
   };
-  setTimeout(() => ask(true), 400);
+  setTimeout(ask, 400);           // let the setting's save land first
 }
 
 function syncRadiusBody() {

@@ -1,5 +1,11 @@
 # Marketplace Lens image service
 
+> **The extension no longer uses this server.** Its image filter runs in the
+> browser (`engine/`). This directory is kept as the tooling that measured
+> the in-browser model against SigLIP 2 so400m and builds `model/`
+> (`probe_*.py`, `export_browser_model.py`, via `scripts/export-browser-model.sh`).
+> The service below still runs, for those experiments.
+
 Scores listing thumbnails for the extension's **Image filter**, on your own GPU.
 Each thumbnail becomes a [SigLIP 2](https://huggingface.co/google/siglip2-so400m-patch14-384)
 image embedding (~2 GB of GPU memory, a few ms per image), which is compared with:

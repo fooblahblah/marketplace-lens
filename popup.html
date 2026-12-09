@@ -154,7 +154,7 @@
 
     <!-- IMAGE FILTER -->
     <section>
-      <h2>Image filter <span class="tag alt">your gpu</span></h2>
+      <h2>Image filter <span class="tag alt">on this computer</span></h2>
       <label class="check strong">
         <input type="checkbox" id="imageFilter" />
         <span>Hide listings by their photo</span>
@@ -189,29 +189,12 @@
             <input type="number" id="imageSimilarity" min="0" max="1" step="0.01" />
           </label>
         </div>
-        <label class="field">
-          <span>Check photos with</span>
-          <div class="row">
-            <select id="imageEngine">
-              <option value="server">my GPU server</option>
-              <option value="browser">this browser (no server)</option>
-            </select>
-            <button id="imageTest" class="solid">Test</button>
-          </div>
-        </label>
-        <div id="serverFields">
-          <label class="field">
-            <span>Image service address</span>
-            <input type="text" id="imageServer" placeholder="http://192.168.1.50:8000" />
-          </label>
-          <label class="field">
-            <span>Token <em>(kept in this browser only)</em></span>
-            <input type="password" id="imageToken" autocomplete="off" />
-          </label>
+        <div class="row engine-row">
+          <p class="note" id="browserNote">Runs a small image model on this computer's graphics chip; photos never leave it.
+            The first time, it downloads the model (372&nbsp;MB, once). Descriptions you type yourself need one more
+            download (283&nbsp;MB) the first time.</p>
+          <button id="imageTest" class="solid">Test</button>
         </div>
-        <p class="note" id="browserNote">Runs a small image model on this computer's graphics chip; photos never leave it.
-          Test downloads the model the first time (372&nbsp;MB, once). Descriptions you type yourself need one more
-          download (283&nbsp;MB) the first time.</p>
         <p class="center-status" id="imageStatus"></p>
         <p class="note">Listings you dismiss with &times; teach it: photos like them get hidden too.</p>
       </div>

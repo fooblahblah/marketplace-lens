@@ -2,9 +2,11 @@
 
 Chrome MV3 extension that filters Facebook Marketplace. This fork adds
 persistent dismissal (×), pre-render filtering, closing the gaps left by hidden
-cards, and an **image filter** that scores listing photos with SigLIP 2, either
-on the owner's GPU server (`server/`) or **in the browser** (`engine/`, no
-server). The README explains the features; this file is the working context.
+cards, and an **image filter** that scores listing photos with SigLIP 2
+**in the browser** (`engine/`, WebGPU). It used to be able to use the owner's
+GPU server instead; that mode was removed in 1.2.0 and `server/` is now only
+the tooling that measures the model and builds `model/`. The README explains
+the features; this file is the working context.
 
 ## How the owner uses it
 - Browses with the image filter in **"Show only listings matching my
@@ -33,10 +35,13 @@ server). The README explains the features; this file is the working context.
   is drawn just inside its 1000px range until shown cards reach 3 screens
   below the window (or 600 listings are loaded below it), so the feed keeps
   loading in the background while you look (`moveLoadMarker`).
-- `background.js`: geocoding (open-meteo, zippopotam), and image requests routed
-  by the `imageEngine` setting: `"server"` (HTTP to `server/`) or `"browser"`
-  (messages to the offscreen page). Failure codes shown to the user: no-server,
-  no-access, unreachable, slow, token, no-gpu, loading, no-runtime, error.
+- `background.js`: geocoding (open-meteo, zippopotam), and image requests
+  (messages to the offscreen page). Failure codes shown to the user:
+  no-access, no-gpu, no-runtime, loading, slow, error. Facebook's photo host
+  (`https://*.fbcdn.net/*`) is a required host permission, so no permission
+  prompt (Chrome can't show one from the in-page settings iframe); no-access
+  only if the user limits the extension's site access. On update it deletes
+  the old server settings (`imageServer`, `imageEngine`, `imageToken`).
 - `engine/` + `offscreen.html`: the in-browser image service. SigLIP 2 base
   (ONNX, fp32, WebGPU) embeds photos; a linear adapter (`model/adapter.bin`)
   maps them into SigLIP 2 so400m's space, where they're scored exactly as
@@ -56,15 +61,16 @@ server). The README explains the features; this file is the working context.
   filter reports "no-runtime".
 - `model/` (committed, ~8 MB): built from public data only by
   `scripts/export-browser-model.sh` (needs a GPU box with the server checkout).
-- `server/`: FastAPI image service (`app.py`), plus experiment scripts
-  (`probe_*.py`, `compare_models.py`, `check_bench.py`, `export_browser_model.py`).
+- `server/`: FastAPI image service (`app.py`), no longer used by the
+  extension, plus the experiment scripts that measure and build the browser
+  model (`probe_*.py`, `compare_models.py`, `check_bench.py`, `export_browser_model.py`).
 - Sharing: friends install from a GitHub Release (`INSTALL.md`, written for
   non-technical people, screenshots in `docs/install/` from
   `scripts/install-screenshots.mjs`). `scripts/package.sh` builds
   `dist/marketplace-lens.zip` (HEAD + `vendor/`); the asset name has no
   version so `releases/latest/download/marketplace-lens.zip` always works.
   Bump `manifest.json` "version" per release. The fork's default branch is
-  `feature/in-browser-engine`. The image filter defaults to "this browser".
+  `feature/in-browser-engine`.
 - `lab/`: in-browser experiments (`bench.html` speed/correctness, `e2e.html`
   whole chain); `lab/fetch-photos.py` downloads Commons test photos to
   `lab/photos/` (gitignored).
@@ -73,10 +79,9 @@ server). The README explains the features; this file is the working context.
 Headless Chrome over CDP (`test/cdp.mjs`, no dependencies), with an HTTPS mock
 of www.facebook.com and of Facebook's photo host (`test/mock-server.mjs`,
 `test/pages/*.html`). Run with node, e.g. `node test/holes.test.mjs`.
-- No server needed: `holes`, `load-marker`, `lookahead`, `load-cycles`, `repeats`, `launcher-drag`, `engine`, `engine-loading`
-  (the engine tests need `vendor/` and `lab/photos/`).
-- Need the GPU server: `interests`, `image-warning`
-  (`MPLENS_SERVER=http://host:8000 MPLENS_TOKEN=...`).
+- `holes`, `load-marker`, `lookahead`, `load-cycles`, `repeats`, `launcher-drag`,
+  `engine-start`, `engine`, `engine-loading` (the last two need `vendor/` and
+  `lab/photos/`, WebGPU flags below, and download the 372 MB model each run).
 - Env: `MPLENS_CHROME` (browser binary; default `/usr/bin/google-chrome-stable`;
   on a Mac `"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"`),
   `MPLENS_TEST_TMP` (temp dir), `MPLENS_CHROME_ARGS` (WebGPU in headless Chrome
@@ -142,5 +147,4 @@ also saves a structure report to `chrome.storage.local` (`debugReport`).
 - Learn interests from listings the user opens; export/import settings
   (unpacked extensions get a different ID per folder, so Chrome sync doesn't
   carry settings between machines).
-- Dismissed examples and learned categories are separate per engine (server
-  vs browser) and per machine.
+- Dismissed examples and learned categories are per machine (IndexedDB).

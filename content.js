@@ -42,10 +42,8 @@
     hideRepeats: true,     // hide a listing's second copy in the feed
     hideStyle: "compact",  // "compact": close the gaps; "cover": tile over it; "remove"
     debug: false,          // timing log, debug report, page probe (page-hooks.js)
-    // image filter: thumbnails are scored by your GPU service (server/) or by
-    // the model in this browser (engine/): imageEngine "server" | "browser"
+    // image filter: thumbnails are scored by the model in this browser (engine/)
     imageFilter: false,
-    imageEngine: "browser",
     imageCategories: ["posing"],  // presets from IMAGE_CATEGORIES
     imagePrompts: [],      // your own extra descriptions
     imageLearn: true,      // apply categories learned from your dismissals
@@ -121,7 +119,7 @@
   // the model in this browser takes a second or two to load: start it now,
   // while Facebook is still building the feed
   function warmModel() {
-    if (!settings.imageFilter || !inBrowser()) return;
+    if (!settings.imageFilter) return;
     try { chrome.runtime.sendMessage({ type: "imageHealth", load: true }, () => void chrome.runtime.lastError); } catch (e) {}
   }
 
@@ -136,7 +134,7 @@
           const keys = (list) => list.map((c) => c.key + c.prompts.length).join("|");
           const changed = keys(r.learned) !== keys(learnedCats);
           learnedCats = r.learned;
-          if (changed) chrome.storage.local.set({ learnedCache: { engine: settings.imageEngine, list: r.learned } });
+          if (changed) chrome.storage.local.set({ learnedCache: { engine: "browser", list: r.learned } });
           // keep the current verdicts until the new ones arrive (clearing them
           // turned every card back into a placeholder, which moved them)
           if (changed && learnedReady) rescoreImages();
@@ -160,12 +158,11 @@
     imgProblem = p;
     if (changed) scheduleBadge();
   }
-  // the model in this browser is slower than a GPU server (~50 ms a photo on a
-  // laptop's graphics chip): smaller batches, so cards fill in as they're
-  // done, and a longer wait (the background gives up first, with a reason)
-  const inBrowser = () => settings.imageEngine === "browser";
-  const imgTimeoutMs = () => (inBrowser() ? 30000 : 3000);
-  const imgBatch = () => (inBrowser() ? 8 : 100);
+  // ~50 ms a photo on a laptop's graphics chip: small batches, so cards fill
+  // in as they're done, and a long wait (the background gives up first, with
+  // a reason; the first photos wait for the model to load)
+  const imgTimeoutMs = () => 30000;
+  const imgBatch = () => 8;
   const IMG_RETRY_MS = 30 * 1000;
   // the model in this browser is still loading (a few seconds from its cache,
   // longer the first time it downloads): cards wait for it, asking again every
@@ -272,7 +269,7 @@
     ]);
     settings = { ...DEFAULTS, ...s };
     const lc = local.learnedCache;
-    if (lc && lc.engine === settings.imageEngine && Array.isArray(lc.list)) {
+    if (lc && lc.engine === "browser" && Array.isArray(lc.list)) {     // not the old GPU server's
       learnedCats = lc.list;
       learnedReady = true;
     }
@@ -373,8 +370,6 @@
           changes.imageInterestsOn || changes.imageInterests) imgVerdicts.clear();
       if (changes.imageInterestsOn || changes.imageInterests) fetchLearned();
       if (changes.imageFilter) { setImgProblem(null); imgDownUntil = 0; fetchLearned(); }
-      if (changes.imageServer) { imgDownUntil = 0; }
-      if (changes.imageEngine) { imgVerdicts.clear(); setImgProblem(null); imgDownUntil = 0; imgLoadingSince = 0; warmModel(); fetchLearned(); }
       if (changes.debug) syncDebug();
       settingsChanged();
       return;
@@ -713,7 +708,7 @@
     const onScreen = (a) => { const r = a.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; };
     const t = now();
     return {
-      at: t, engine: settings.imageEngine, interestsMode: settings.imageInterestsOn, learnedReady,
+      at: t, engine: "browser", interestsMode: settings.imageInterestsOn, learnedReady,
       problem: imgProblem, downForMs: Math.max(0, imgDownUntil - Date.now()), loadingSinceMs: imgLoadingSince ? Date.now() - imgLoadingSince : 0,
       verdicts: states, waitingNow: imgTiming.queued.size,
       oldestWaitingMs: imgTiming.queued.size ? t - Math.min(...imgTiming.queued.values()) : 0,
@@ -778,7 +773,7 @@
         imgDownUntil = Date.now() + IMG_RETRY_MS;
         scheduleImgRetry(IMG_RETRY_MS);
       }
-      setImgProblem(results ? null : problem || { code: "error", message: "the image service didn't answer" });
+      setImgProblem(results ? null : problem || { code: "error", message: "the image filter didn't answer" });
       const byId = new Map((results || []).map((r) => [r.id, r]));
       for (const it of items) {
         const r = byId.get(it.id);
@@ -793,7 +788,7 @@
       reprocessIds(items.map((it) => it.id));
       if (recovered) retryFailed();
     };
-    const timer = setTimeout(() => finish(null, { code: "slow", message: "the image service is too slow to answer" }), imgTimeoutMs());
+    const timer = setTimeout(() => finish(null, { code: "slow", message: "the image filter is too slow to answer" }), imgTimeoutMs());
     try {
       chrome.runtime.sendMessage({ type: "imageScore", items, prompts: imagePromptList().list,
                                    interests: activeInterests(),
@@ -1904,13 +1899,10 @@
 
   function fixHint(code) {
     return {
-      "no-access": "Open the extension popup → Image filter → Test, and allow access.",
-      "no-server": "Set the image service address in the extension popup.",
-      "token": "Check the token in the extension popup.",
-      "unreachable": "Is the image service running? Listings are shown unfiltered until it's back.",
+      "no-access": "Click the extension's icon in Chrome's toolbar → Image filter → Test, and allow access.",
       "slow": "Listings are shown unfiltered until it answers in time.",
-      "no-gpu": "Use a GPU server instead (extension popup → Image filter).",
-      "no-runtime": "Run scripts/fetch-vendor.sh in the extension's folder, then reload the extension.",
+      "no-gpu": "In Chrome's Settings → System, turn on \"Use graphics acceleration when available\" and relaunch Chrome. Some older computers can't run it.",
+      "no-runtime": "The extension's folder is incomplete: download it again (or run scripts/fetch-vendor.sh in a copy from git), then reload the extension.",
       "loading": "Listings are shown unfiltered until it's ready."
     }[code] || "Listings are shown unfiltered meanwhile.";
   }
