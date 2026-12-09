@@ -112,7 +112,13 @@ also saves a structure report to `chrome.storage.local` (`debugReport`).
 - Today's picks, debug report Dec 8 2026 (interests mode, not scrolling): only
   ~2 listings/s. Each load cycle ~6.3 s: the request ~2.9 s, then ~3.8 s
   (2–6.4 s) before Facebook asks again; rows are drawn in 2–3 steps over 1–3 s
-  in that pause. Cause of the pause not known yet (`feed.cycles` measures it).
+  in that pause. `feed.cycles` showed it was mostly this extension: every
+  layout pass took all offsets off and put them back (two forced full-page
+  layouts), several times per batch, so the pause grew with the feed (~0.1 s
+  at 100 listings, ~1.5 s at 450). Fixed (072aa96: measure around our own
+  offsets, write only changes): pause 0.03–0.22 s, extension ≤14 ms per
+  batch, ~6 listings/s; a 3-screen reserve filled in ~50 s. Facebook's ~2 s
+  per request is now the whole limit for one feed.
 - Parallel feed requests (`lab/feed-parallel-probe.js`): copies sent at the
   same moment return identical listings (same cursor: 12 each; no cursor: 31
   each), and take as long as one (~2–3 s), so Facebook doesn't slow them.
