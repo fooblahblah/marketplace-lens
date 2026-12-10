@@ -1190,11 +1190,16 @@
     }
   }
 
+  // A row's slots: its cards, and Facebook's empty spacer tiles. In a full
+  // row the spacers wrap onto a line of no height (dropped as zero-sized);
+  // a row Facebook ends early (the end of a batch) pads the rest of its line
+  // with card-sized spacers, which are free slots, else that row stays half
+  // empty in the middle of the feed (real page, Dec 10 2026: 4 listings and
+  // 3 spacers, full rows below).
   function slotCells(row) {
     const out = [];
     for (const k of row.children) {
       if (k.tagName === "STYLE" || k.tagName === "SCRIPT") continue;
-      if (k.dataset.mplensTile === "empty") continue;     // Facebook's spacers
       if (k.classList.contains("mplens-hidden")) continue; // removed: no box
       out.push(k);
     }
@@ -1228,7 +1233,8 @@
     const sx = scrollX, sy = scrollY;
     const info = rows.map((row) => {
       const cells = slotCells(row).map((el) => {
-        return { el, ...naturalBox(el, sx, sy), ghost: el.classList.contains("mplens-ghost") };
+        return { el, ...naturalBox(el, sx, sy), ghost: el.classList.contains("mplens-ghost"),
+                 spacer: el.dataset.mplensTile === "empty" };
       }).filter((c) => c.w > 0 && c.h > 0);
       return { row, cells };
     }).filter((r) => r.cells.length);
@@ -1261,7 +1267,7 @@
     groups.forEach((g, gi) => {
       const slots = g.flatMap((r) => r.cells);
       const bySlot = new Map(slots.map((s) => [s.el, s]));
-      const cards = slots.filter((c) => !c.ghost);
+      const cards = slots.filter((c) => !c.ghost && !c.spacer);   // what gets drawn in a slot
       const taken = new Set();
       // Shown cards you can see keep their slot: nothing on screen moves.
       // Shown cards above the screen, out of sight, are packed upward in

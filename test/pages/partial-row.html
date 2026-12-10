@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<!-- Facebook-like rows of 5 listings, but the second row ends a batch: 3
+     listings, and Facebook pads the rest of that line with empty spacer
+     tiles of a card's size (in full rows they wrap onto a zero-height line). -->
+<html><head><meta charset="utf-8"><style>
+body { margin: 0; font: 14px sans-serif } #feed { width: 1282px }
+.row { display: flex; flex-wrap: wrap; margin: -4px }
+.c { flex: 1 1 0px; min-width: 242px; max-width: 381px; padding: 0 4px; display: flex; flex-direction: column }
+.c .img { height: 150px; background: #ccc } .c a > div { display: block }
+</style></head><body><div id="feed"></div>
+<script>
+let n = 9900;
+for (const count of [5, 3, 5, 5, 5, 5, 5, 5]) {
+  const row = document.createElement("div"); row.className = "row";
+  for (let i = 0; i < count; i++) {
+    const c = document.createElement("div"); c.className = "c";
+    c.innerHTML = '<a href="/marketplace/item/' + (++n) + '/"><div class="img"></div><div>$' + n + '</div><div>Item ' + n + '</div><div class="loc">Denver, CO</div></a>';
+    row.append(c);
+  }
+  for (let i = 0; i < 5; i++) { const sp = document.createElement("div"); sp.className = "c"; row.append(sp); }
+  const wrap = document.createElement("div"); wrap.append(row);
+  document.getElementById("feed").append(wrap);
+}
+</script></body></html>

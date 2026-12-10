@@ -32,7 +32,9 @@ the features; this file is the working context.
   hiding, "close the gaps" layout (hidden cards become invisible ghosts; shown
   cards are moved with CSS `translate` into free slots). Layout rules: cards on
   screen never move; cards above the screen are packed upward out of sight;
-  gaps fill from below; the layout re-runs when scrolling stops; a full
+  gaps fill from below; Facebook's card-sized spacer tiles (a row it ends
+  early, at the end of a batch, depending on the window width) are free slots
+  too (`test/partial-row.test.mjs`); the layout re-runs when scrolling stops; a full
   re-layout only on a settings change or resize (a dismissal or rescore that
   re-laid everything made the page jump). Look-ahead: Facebook's load marker
   is drawn just inside its 1000px range until shown cards reach 3 screens
@@ -91,7 +93,7 @@ the features; this file is the working context.
 Headless Chrome over CDP (`test/cdp.mjs`, no dependencies), with an HTTPS mock
 of www.facebook.com and of Facebook's photo host (`test/mock-server.mjs`,
 `test/pages/*.html`). Run with node, e.g. `node test/holes.test.mjs`.
-- `holes`, `load-marker`, `lookahead`, `load-cycles`, `idle`, `repeats`, `launcher-drag`,
+- `holes`, `partial-row`, `load-marker`, `lookahead`, `load-cycles`, `idle`, `repeats`, `launcher-drag`,
   `engine-start`, `engine`, `engine-loading` (the last two need `vendor/` and
   `lab/photos/`, WebGPU flags below, and download the 372 MB model each run),
   `engine-gpu-memory` (WebGPU, `vendor/`, the model; simulates the graphics
