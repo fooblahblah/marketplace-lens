@@ -12,7 +12,10 @@ the features; this file is the working context.
 - Browses with the image filter in **"Show only listings matching my
   interests"** mode (dirt bikes, mountain bikes, bike/moto parts, pickups /
   off-road, riding gear) plus the block categories. Blocking junk category by
-  category felt futile; treat interests mode as the main experience.
+  category felt futile; treat interests mode as the main experience. Interests
+  mode doesn't apply on search results (`?query=` or `/search/`): a "land
+  cruiser" search showed mostly bikes, because Land Cruisers lost to the
+  everyday subject "an suv or jeep". Every other filter still applies there.
 - Chrome loads the extension **unpacked from the clone**. Switching branches
   in that folder changes what Chrome runs (an extension reload then silently
   drops features). Do branch work in a separate git worktree and only update

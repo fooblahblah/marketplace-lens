@@ -378,7 +378,7 @@
       if (changes.imagePrompts || changes.imageCategories || changes.imageFilter ||
           changes.imageLearn || changes.imageLearnedOff ||
           changes.imageInterestsOn || changes.imageInterests) imgVerdicts.clear();
-      if (changes.imageInterestsOn || changes.imageInterests) fetchLearned();
+      if (changes.imageInterestsOn || changes.imageInterests) { fetchLearned(); interestsAppliedHere = interestsApply(); }
       if (changes.imageFilter) { setImgProblem(null); imgDownUntil = 0; fetchLearned(); }
       if (changes.debug) syncDebug();
       settingsChanged();
@@ -700,7 +700,7 @@
       return { hide: true, reason: "image-similar" };
     }
     // "show only" mode: hide anything whose photo isn't one of your interests
-    if (settings.imageInterestsOn && res.interestShare != null && res.interestShare < settings.imageThreshold) {
+    if (interestsApply() && res.interestShare != null && res.interestShare < settings.imageThreshold) {
       return { hide: true, reason: "not-interest" };
     }
     return SHOW;
@@ -718,7 +718,7 @@
     const onScreen = (a) => { const r = a.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; };
     const t = now();
     return {
-      at: t, engine: "browser", interestsMode: settings.imageInterestsOn, learnedReady,
+      at: t, engine: "browser", interestsMode: settings.imageInterestsOn, interestsHere: interestsApply(), learnedReady,
       problem: imgProblem, downForMs: Math.max(0, imgDownUntil - Date.now()), loadingSinceMs: imgLoadingSince ? Date.now() - imgLoadingSince : 0,
       verdicts: states, waitingNow: imgTiming.queued.size,
       oldestWaitingMs: imgTiming.queued.size ? t - Math.min(...imgTiming.queued.values()) : 0,
@@ -829,8 +829,28 @@
     }
   }
 
+  // On a search, the search says what you want: "show only my interests"
+  // there hid most of what you searched for (a "land cruiser" search showed
+  // mostly bikes, the owner's interests). Every other filter still applies.
+  // Facebook's search results (also within a category) carry ?query=, at
+  // /marketplace/<place>/search/.
+  const onSearchPage = () => new URL(location.href).searchParams.has("query") ||
+    /^\/marketplace\/(?:[^/]+\/)?search\/?$/.test(location.pathname);
+  const interestsApply = () => !!settings.imageInterestsOn && !onSearchPage();
   function activeInterests() {
-    return settings.imageInterestsOn ? (settings.imageInterests || []) : [];
+    return interestsApply() ? (settings.imageInterests || []) : [];
+  }
+  // moving between a feed and a search without a reload: check the photos
+  // again under the other rule (their pictures are cached, so it's quick)
+  let interestsAppliedHere = null;
+  function syncInterestsForPage() {
+    const now = interestsApply();
+    if (interestsAppliedHere === null) { interestsAppliedHere = now; return; }
+    if (now === interestsAppliedHere) return;
+    interestsAppliedHere = now;
+    if (!settings.imageFilter) return;
+    imgVerdicts.clear();
+    fullPass();
   }
 
   function reprocessIds(ids) {
@@ -2044,7 +2064,7 @@
   function onMutations(mutations) {
     if (location.href !== lastHref) {             // FB SPA navigation
       lastHref = location.href;
-      if (ready) reconcileUrl();
+      if (ready) { reconcileUrl(); syncInterestsForPage(); }
     }
     if (!ready) return;
 
@@ -2229,6 +2249,7 @@
       return;
     }
     ready = true;
+    interestsAppliedHere = interestsApply();
     syncDebug();
     warmModel();
     fetchLearned();

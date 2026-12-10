@@ -128,6 +128,29 @@ async function cards(b, sessionId) {
     check(shownOf("dirtbike") + shownOf("mtb") + shownOf("pickup") >= 7, "typed interests: bikes and pickups shown (7+ of 9)");
     check(hiddenOf("sofa") + hiddenOf("house") >= 5, "typed interests: sofas and houses hidden (5+ of 6)");
     await b.ev(`chrome.storage.sync.remove("imageInterests")`, pop.sessionId);
+
+    // a search: "only my interests" doesn't apply there (the search says what
+    // you want), the categories still do; back on the feed without a reload,
+    // interests apply again
+    const settle = async () => {
+      let c;
+      for (let i = 0; i < 60; i++) {
+        await sleep(1000);
+        c = await cards(b, page.sessionId).catch(() => []);
+        if (c.length && c.every((x) => x.state && x.state !== "pending")) return c;
+      }
+      return c;
+    };
+    const tally = (c, kind, re) => c.filter((x) => x.photo.startsWith(kind) && re.test(x.state + " " + x.why)).length;
+    await b.send("Page.navigate", { url: server.url("engine-cards") + "?query=sofa" }, page.sessionId);
+    let sc = await settle();
+    check(tally(sc, "sofa", /^show/) === 3 && tally(sc, "house", /^show/) === 3,
+          `search: sofas and houses shown though not interests (${tally(sc, "sofa", /^show/)}/3, ${tally(sc, "house", /^show/)}/3)`);
+    check(tally(sc, "dog", /animals/) >= 2, `search: dogs still hidden by the animals category (${tally(sc, "dog", /animals/)} of 3)`);
+    await b.ev(`history.pushState({}, "", location.pathname); document.body.append(document.createElement("i"))`, page.sessionId);
+    sc = await settle();
+    check(tally(sc, "sofa", /not-interest/) + tally(sc, "house", /not-interest/) >= 5,
+          `back on the feed: not-interests hidden again (${tally(sc, "sofa", /not-interest/) + tally(sc, "house", /not-interest/)} of 6)`);
   } catch (e) {
     console.error("FAILED:", e.message); failures++;
   } finally {
