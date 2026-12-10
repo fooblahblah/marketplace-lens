@@ -361,6 +361,8 @@ const SERVICE_HINTS = {
   "no-access": "click Test to allow it",
   "no-gpu": "in Chrome's Settings → System, turn on \"Use graphics acceleration when available\" and relaunch Chrome; " +
             "some older computers can't run it at all",
+  "no-gpu-memory": "close programs that use the graphics chip heavily (games, local AI models, video editing); " +
+                   "the filter tries again by itself",
   "no-runtime": "the extension's folder is incomplete: download it again, or run scripts/fetch-vendor.sh in a copy from git",
   "loading": "click Test to see its progress",
   "slow": "this computer may be busy"

@@ -124,7 +124,8 @@ async function cachedGeocodePlace(place) {
 
 // Image filter failures carry a code so the page and popup can say what's
 // wrong: no-access (Chrome isn't letting it load Facebook's photos), no-gpu
-// (no WebGPU), no-runtime (vendor/ missing), loading (model still
+// (no WebGPU), no-gpu-memory (other programs fill the graphics chip's
+// memory), no-runtime (vendor/ missing), loading (model still
 // downloading), slow, error.
 class ServiceError extends Error {
   constructor(code, message) { super(message); this.code = code; }
@@ -200,6 +201,14 @@ async function sendToEngine(msg) {
   }
 }
 
+// The engine's page can't use the graphics chip any more after a failed load
+// (e.g. out of memory: a retry in the same page failed, or hung, even once
+// memory was free): close it, so the next request starts a fresh one.
+function restartEngine() {
+  engineUp = null;
+  chrome.offscreen.closeDocument().catch(() => {});
+}
+
 async function engineRequest(op, body, timeoutMs) {
   if ((op === "score" || op === "addExamples") && !(await chrome.permissions.contains({ origins: PHOTO_ORIGINS }))) {
     throw new ServiceError("no-access", "Chrome isn't letting the extension load Facebook's photos");
@@ -218,6 +227,7 @@ async function engineRequest(op, body, timeoutMs) {
     r = await Promise.race([sendToEngine({ target: "mplens-engine", op, body, device: engineDevice }), late]);
   } finally { clearTimeout(timer); }
   if (!r) throw new ServiceError("error", "the image model in this browser didn't answer");
+  if (r.restart) restartEngine();
   if (r.error || r.ok === false) throw new ServiceError(r.code || "error", r.error || "the image model failed");
   return r;
 }

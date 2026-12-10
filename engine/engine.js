@@ -33,8 +33,36 @@ const PREP_PER_WORKER = 3;              // in flight per worker: fetches overlap
 const MAX_PHOTOS = 20000;                   // photos remembered (~4.6 KB each)
 const LOAD_WAIT_MS = 12000;                 // a request waits this long for the model, then says "loading"
 
+// restart: this page can't use the graphics chip any more (a failed load
+// leaves ONNX Runtime's WebGPU device destroyed, and a retry here fails or
+// hangs): the background closes the page, and the next request starts a fresh one
 export class EngineError extends Error {
-  constructor(code, message) { super(message); this.code = code; }
+  constructor(code, message, restart = false) { super(message); this.code = code; this.restart = restart; }
+}
+
+// The graphics chip running out of memory (other programs using it: games,
+// local AI models) isn't reported to ONNX Runtime: its buffer silently
+// becomes invalid and the run fails later with "[Invalid Buffer] is invalid
+// due to a previous error". The out-of-memory error itself only reaches the
+// device's "uncapturederror" event, so listen there on every device created.
+let gpuOutOfMemoryAt = 0;
+if (self.GPUAdapter) {
+  const requestDevice = GPUAdapter.prototype.requestDevice;
+  GPUAdapter.prototype.requestDevice = async function (...args) {
+    const dev = await requestDevice.apply(this, args);
+    dev.addEventListener("uncapturederror", (e) => {
+      if (e.error instanceof GPUOutOfMemoryError) gpuOutOfMemoryAt = performance.now();
+    });
+    return dev;
+  };
+}
+const NO_GPU_MEMORY = "the graphics chip is out of memory (other programs are using it)";
+// e: a failed model call; the out-of-memory event may arrive just after it
+async function outOfGpuMemory(e, since) {
+  if (/out[_ ]of[_ ](device[_ ])?memory/i.test(String(e && e.message))) return true;
+  if (!/invalid due to a previous error/i.test(String(e && e.message))) return false;
+  await new Promise((r) => setTimeout(r, 100));
+  return gpuOutOfMemoryAt >= since;
 }
 
 /* ---------- shipped data (model/) ---------- */
@@ -137,7 +165,7 @@ async function rememberPhotos(entries) {
 }
 
 /* ---------- models ---------- */
-let vision = null, visionLoading = null, gpu = null, device = null;
+let vision = null, visionLoading = null, visionFailed = null, gpu = null, device = null;
 let text = null, textLoading = null;
 const progress = { vision: new Map(), text: new Map() };   // file -> {loaded, total}
 
@@ -167,6 +195,8 @@ async function describeGpu() {
 // forced: "" (WebGPU, the only sensible choice) or "wasm" (tests: CPU, ~1 s a photo)
 function loadVision(forced) {
   if (vision) return Promise.resolve(vision);
+  if (visionFailed) return Promise.reject(visionFailed);
+  let since = 0;
   visionLoading ??= (async () => {
     await loadShipped();
     if (forced !== "wasm") {
@@ -176,16 +206,22 @@ function loadVision(forced) {
       }
     }
     device = forced === "wasm" ? "wasm" : "webgpu";
+    since = performance.now();
     const m = await SiglipVisionModel.from_pretrained(meta.imageModel,
       { device, dtype: "fp32", progress_callback: onProgress("vision") });
     // warm-up: compiles the GPU programs
     await m({ pixel_values: new Tensor("float32", new Float32Array(3 * SIZE * SIZE), [1, 3, SIZE, SIZE]) });
     vision = m;
     return m;
-  })().catch((e) => {
+  })().catch(async (e) => {
     visionLoading = null;
     if (e instanceof EngineError) throw e;
-    throw new EngineError("error", "the image model didn't load: " + (e.message || e));
+    const restart = device === "webgpu";
+    const err = await outOfGpuMemory(e, since)
+      ? new EngineError("no-gpu-memory", "the image model didn't load: " + NO_GPU_MEMORY, restart)
+      : new EngineError("error", "the image model didn't load: " + (e.message || e), restart);
+    if (restart) visionFailed = err;      // until the background restarts this page
+    throw err;
   });
   return visionLoading;
 }
@@ -359,9 +395,19 @@ async function ensure(items, forced, doc = null) {
         const embedded = await onGpu(async () => {
           if (gone(doc)) return null;      // the page was reloaded while this waited
           const g0 = performance.now();
-          const out = await model({
-            pixel_values: new Tensor("float32", pixelData(ok.map(([, p]) => p)), [ok.length, 3, SIZE, SIZE])
-          });
+          let out;
+          try {
+            out = await model({
+              pixel_values: new Tensor("float32", pixelData(ok.map(([, p]) => p)), [ok.length, 3, SIZE, SIZE])
+            });
+          } catch (e) {
+            if (await outOfGpuMemory(e, g0)) {
+              visionFailed = new EngineError("no-gpu-memory", NO_GPU_MEMORY, true);
+              vision = null;
+              throw visionFailed;
+            }
+            throw e;
+          }
           stats.gpuMs += performance.now() - g0;
           return out;
         });
@@ -581,8 +627,9 @@ async function health({ load = false } = {}, forced) {
   await openStore();
   if (load && !vision) loadVision(forced).catch(() => {});
   let state = vision ? "ready" : visionLoading ? "loading" : "idle";
-  let problem = null;
-  if (visionLoading && !vision) {
+  let problem = visionFailed;
+  if (problem) state = "failed";
+  else if (visionLoading && !vision) {
     // surface an early failure (no WebGPU) instead of "loading" forever
     await Promise.race([visionLoading.catch((e) => { problem = e; }), new Promise((r) => setTimeout(r, 50))]);
     if (problem) state = "failed";
@@ -593,6 +640,7 @@ async function health({ load = false } = {}, forced) {
   }
   return {
     ok: !problem, state, error: problem ? problem.message : undefined, code: problem ? problem.code : undefined,
+    restart: problem ? problem.restart : undefined,
     progress: percent("vision"), textModel: text ? "ready" : textLoading ? `loading ${percent("text")}%` : "not needed yet",
     model: "SigLIP 2 base + adapter (in this browser)",
     device: device === "wasm" ? "cpu (wasm)" : gpu ? `webgpu · ${[gpu.vendor, gpu.architecture].filter(Boolean).join(" ")}` : "no webgpu",

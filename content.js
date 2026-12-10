@@ -1949,6 +1949,7 @@
       "no-access": "Click the extension's icon in Chrome's toolbar → Image filter → Test, and allow access.",
       "slow": "Listings are shown unfiltered until it answers in time.",
       "no-gpu": "In Chrome's Settings → System, turn on \"Use graphics acceleration when available\" and relaunch Chrome. Some older computers can't run it.",
+      "no-gpu-memory": "Close programs that use the graphics chip heavily (games, local AI models, video editing): it tries again by itself. Listings are shown unfiltered meanwhile.",
       "no-runtime": "The extension's folder is incomplete: download it again (or run scripts/fetch-vendor.sh in a copy from git), then reload the extension.",
       "loading": "Listings are shown unfiltered until it's ready."
     }[code] || "Listings are shown unfiltered meanwhile.";

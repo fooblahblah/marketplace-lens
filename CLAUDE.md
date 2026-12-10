@@ -49,7 +49,7 @@ the features; this file is the working context.
   shows where each runs.
 - `background.js`: geocoding (open-meteo, zippopotam), and image requests
   (messages to the offscreen page). Failure codes shown to the user:
-  no-access, no-gpu, no-runtime, loading, slow, error. Facebook's photo host
+  no-access, no-gpu, no-gpu-memory, no-runtime, loading, slow, error. Facebook's photo host
   (`https://*.fbcdn.net/*`) is a required host permission, so no permission
   prompt (Chrome can't show one from the in-page settings iframe); no-access
   only if the user limits the extension's site access. On update it deletes
@@ -93,7 +93,10 @@ of www.facebook.com and of Facebook's photo host (`test/mock-server.mjs`,
 `test/pages/*.html`). Run with node, e.g. `node test/holes.test.mjs`.
 - `holes`, `load-marker`, `lookahead`, `load-cycles`, `idle`, `repeats`, `launcher-drag`,
   `engine-start`, `engine`, `engine-loading` (the last two need `vendor/` and
-  `lab/photos/`, WebGPU flags below, and download the 372 MB model each run).
+  `lab/photos/`, WebGPU flags below, and download the 372 MB model each run),
+  `engine-gpu-memory` (WebGPU, `vendor/`, the model; simulates the graphics
+  chip running out of memory). Headless Chromium on Linux: a page's first
+  `requestAdapter()` can return null (later ones work).
 - Env: `MPLENS_CHROME` (browser binary; default `/usr/bin/google-chrome-stable`;
   on a Mac `"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"`),
   `MPLENS_TEST_TMP` (temp dir), `MPLENS_CHROME_ARGS` (WebGPU in headless Chrome
@@ -131,6 +134,14 @@ also saves a structure report to `chrome.storage.local` (`debugReport`).
   while WebGPU fp32 matches CPU fp32 to 5 decimals. On the M4 Pro they'd only
   save ~6 ms/photo (12.5 vs 19 ms in batches of 8).
 - The big model's int8 text half is too lossy (89% on interests).
+- Graphics chip out of memory (Dec 10 2026, the RTX 4090 box: local LLMs
+  held 21 of 24 GB, 0.5 GB free; the model needs ~0.8 GB of buffers): WebGPU
+  makes the buffer invalid and reports the out-of-memory error only on the
+  device's `uncapturederror` event, so ONNX Runtime failed later with
+  "[Invalid Buffer] is invalid due to a previous error". After a failed load,
+  ONNX Runtime's device is destroyed and a retry in the same page fails or
+  hangs even with memory free, so the engine reports `no-gpu-memory` and the
+  background closes the page; the next request starts a fresh one.
 - On the real page the image filter answers in ~0.2–0.4 s; the limit is
   Facebook's feed: one "load more" request at a time, ~2 s each, ~13 listings
   each (its request asks for 5; asking for more is accepted and ignored, tried

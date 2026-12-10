@@ -20,7 +20,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (trace.length > 60) trace.shift();
     sendResponse(r);
   };
-  const fail = (e) => done({ error: String((e && e.message) || e), code: (e && e.code) || "error" });
+  const fail = (e) => done({ error: String((e && e.message) || e), code: (e && e.code) || "error", restart: !!(e && e.restart) });
   engine.then(({ operations }) => {
     const op = operations[msg.op];
     if (!op) return fail(new Error("unknown operation " + msg.op));
