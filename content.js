@@ -196,6 +196,16 @@
     cardsProcessed: 0, processMs: 0, fallbackCells: 0, unrendered: 0, adTiles: 0
   };
   const work = [];                  // debug: this script's slower callbacks {t, ms}
+  // debug: every page-change callback and layout pass, for "what's busy
+  // while the page sits idle" (the last 30 s, in the report)
+  const recentMuts = [], recentPasses = [];
+  const pushRing = (arr, rec) => { arr.push(rec); if (arr.length > 3000) arr.shift(); };
+  // what kind of change Facebook made: type, attribute, inside a card or not
+  function mutationKind(m) {
+    const t = m.target.nodeType === 1 ? m.target : m.target.parentElement;
+    const where = !t ? "?" : t.closest(ITEM_SEL) ? "card" : t.closest(".mplens-row") ? "row" : "page";
+    return `${m.type}${m.attributeName ? ":" + m.attributeName : ""} ${where}`;
+  }
   let workDepth = 0;
   function noteWork(t0) {
     const dt = performance.now() - t0;
@@ -1109,7 +1119,9 @@
     compactDirty = false;
     const why = [...dirtyWhy].join(", ");
     dirtyWhy.clear();
+    const t0 = DEBUG ? performance.now() : 0;
     try { compact(why); } catch (e) { applyShifts(new Map(), new Map()); }
+    if (DEBUG) pushRing(recentPasses, { t: now(), ms: performance.now() - t0, why });
   }
 
   const shiftValue = (s) => s && (s.dx || s.dy) ? `${s.dx}px ${s.dy}px` : "";
@@ -1941,9 +1953,38 @@
                      feed: probe && { cycles: withOurWork(probe.cycles || []), sentinel: probe.sentinel,
                                       batches: probe.batches.slice(-25), net: probe.net.slice(-40),
                                       markerFires: probe.recentFires.slice(-30).map((f) => ({ t: f.t, sy: f.sy, tag: f.target && f.target.tag, h: f.target && f.target.h })) },
-                     layout: compactInfo && { why: compactInfo.why, groups: compactInfo.groups.length } });
+                     layout: compactInfo && { why: compactInfo.why, groups: compactInfo.groups.length },
+                     idle: idleReport(probe) });
     }
   });
+
+  // debug: what kept the page busy in the last 30 s. Read it after leaving
+  // the page alone for half a minute (once the feed has stopped loading):
+  // anything large here is spent while nothing seems to happen.
+  function idleReport(probe) {
+    const since = now() - 30000, round = (x) => Math.round(x);
+    const muts = recentMuts.filter((m) => m.t >= since), passes = recentPasses.filter((p) => p.t >= since);
+    const kinds = {}, whys = {};
+    for (const m of muts) for (const [k, n] of Object.entries(m.kinds)) kinds[k] = (kinds[k] || 0) + n;
+    for (const p of passes) for (const w of p.why.split(", ")) whys[w] = (whys[w] || 0) + 1;
+    const top = (o, n) => Object.fromEntries(Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, n));
+    const anims = {};
+    for (const a of document.getAnimations()) {
+      const name = a.animationName || (a.transitionProperty ? "transition " + a.transitionProperty : "script");
+      anims[name] = (anims[name] || 0) + 1;
+    }
+    return {
+      seconds: 30,
+      ours: { pageChangeCallbacks: muts.length, changes: muts.reduce((s, m) => s + m.records, 0),
+              callbackMs: round(muts.reduce((s, m) => s + m.ms, 0)),
+              layoutPasses: passes.length, layoutMs: round(passes.reduce((s, p) => s + p.ms, 0)),
+              passReasons: top(whys, 8) },
+      facebookChanges: top(kinds, 10),
+      animationsRunning: anims,
+      page: probe && probe.recent,
+      hidden: document.hidden
+    };
+  }
 
   // debug: how much of each pause between Facebook's answer and its next
   // request this script spent in its page callbacks
@@ -1969,6 +2010,9 @@
     const dt = performance.now() - t0;
     perf.callbacks++;
     perf.records += mutations.length;
+    const kinds = {};
+    for (const m of mutations) { const k = mutationKind(m); kinds[k] = (kinds[k] || 0) + 1; }
+    pushRing(recentMuts, { t: now(), ms: dt, records: mutations.length, kinds });
     perf.callbackMs += dt;
     if (dt > perf.slowestCallbackMs) perf.slowestCallbackMs = dt;
     noteWork(t0);

@@ -34,6 +34,7 @@
   const removals = [];              // listing count decreases
   const sentinel = [];              // load marker: added / in range / out of range
   const longTasks = [];             // main thread busy >50 ms (any script)
+  const frames = [];                // requestAnimationFrame callbacks run (any script)
   let scrollListeners = 0;
   const ring = (arr, max, rec) => { arr.push(rec); if (arr.length > max) arr.shift(); };
   // where the load marker is drawn, relative to the window: Facebook loads
@@ -112,6 +113,14 @@
       }
     };
   }
+
+  // animation frames the page asks for: a page that keeps asking redraws
+  // all the time, which costs power even when nothing seems to happen
+  const nativeRaf = window.requestAnimationFrame;
+  window.requestAnimationFrame = function (cb) {
+    if (!active || typeof cb !== "function") return nativeRaf.call(this, cb);
+    return nativeRaf.call(this, (ts) => { ring(frames, 4000, now()); return cb(ts); });
+  };
 
   // how many scroll listeners the page adds (a scroll-position-based loader
   // would show up here)
@@ -235,8 +244,17 @@
         if (f.t <= b.t && b.t - f.t < 4000) before[f.id] = (before[f.id] || 0) + 1;
       }
     }
+    // the last 30 s: what kept the page busy while (maybe) nothing happened
+    const since = now() - 30000;
+    const lastLong = longTasks.filter((l) => l.t >= since);
+    const recent = {
+      frames: frames.filter((t) => t >= since).length,
+      longTasks: lastLong.length, longTaskMs: lastLong.reduce((s, l) => s + l.ms, 0),
+      requests: net.filter((n) => n.t >= since).reduce((o, n) => { const k = n.name.slice(0, 50) || "?"; o[k] = (o[k] || 0) + 1; return o; }, {}),
+      listingsAdded: batches.filter((b) => b.t >= since).reduce((s, b) => s + b.to - b.from, 0)
+    };
     const summary = {
-      at: now(), scrollListeners, batches, removals, net, sentinel: sentinel.slice(-60), cycles: loadCycles(),
+      at: now(), recent, scrollListeners, batches, removals, net, sentinel: sentinel.slice(-60), cycles: loadCycles(),
       observers: observers.map((o) => ({
         ...o, firedBeforeBatches: before[o.id] || 0,
         sample: o.sample.map((ref) => { const el = ref.deref(); return el ? describe(el) : "gone"; })
