@@ -1,7 +1,8 @@
 // An idle page stays idle: once the feed stops loading, the placeholders
 // below the screen don't animate (hundreds of shimmering placeholders kept
 // the page busy ~28% of the time, doing nothing), and the ones you scroll to
-// do shimmer.
+// do shimmer. Facebook's own photo shimmer in hidden listings is paused too
+// (their photos never load), while shown listings keep theirs.
 //   node test/idle.test.mjs [extension dir]
 import { resolve } from "node:path";
 import { launch, sleep } from "./cdp.mjs";
@@ -13,7 +14,7 @@ const b = await launch({ extension: ext, args: server.chromeArgs });
 let ok = true;
 const check = (cond, msg) => { console.log(`${cond ? "PASS" : "FAIL"}: ${msg}`); if (!cond) ok = false; };
 try {
-  const page = await b.open(server.url("late-marker") + "?net&every=10&max=150");   // 1 listing in 10 shown
+  const page = await b.open(server.url("late-marker") + "?net&every=10&max=150&glimmer");   // 1 listing in 10 shown
   const s = page.sessionId;
   await b.send("Performance.enable", {}, s);
   let last = -1, since = Date.now();
@@ -24,8 +25,14 @@ try {
   }
   const state = () => b.ev(`(() => { const all = [...document.querySelectorAll(".mplens-filler")];
     const on = all.filter((e) => { const r = e.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; });
-    return { fillers: all.length, onScreen: on.length, animating: document.getAnimations().length,
-             liveOnScreen: on.filter((e) => e.getAnimations().length > 0).length }; })()`, s);
+    const running = document.getAnimations().filter((a) => a.playState === "running");
+    const ours = running.filter((a) => a.animationName === "mplens-shimmer");
+    const theirs = running.filter((a) => a.animationName === "fbglimmer");
+    const inHidden = (a) => a.effect.target.closest(".mplens-row > *").querySelector('[data-mplens^="hide"]');
+    return { fillers: all.length, onScreen: on.length, animating: ours.length,
+             liveOnScreen: on.filter((e) => e.getAnimations().some((a) => a.playState === "running")).length,
+             theirsHidden: theirs.filter(inHidden).length, theirsShown: theirs.filter((a) => !inHidden(a)).length,
+             shownListings: document.querySelectorAll('a[data-mplens="show"]').length }; })()`, s);
   const busy = async () => {
     const m = async () => (await b.send("Performance.getMetrics", {}, s)).metrics.find((x) => x.name === "TaskDuration").value;
     const a = await m(); await sleep(5000); return Math.round((await m() - a) * 1000);
@@ -33,6 +40,8 @@ try {
   const a = await state();
   check(a.fillers > 50, `loading stopped with ${a.fillers} placeholders after ${last} batches`);
   check(a.animating === a.liveOnScreen, `only placeholders on screen animate (${a.animating} animating, ${a.onScreen} on screen)`);
+  check(a.theirsHidden === 0, `the page's own animations in hidden listings are paused (${a.theirsHidden} running)`);
+  check(a.theirsShown === a.shownListings, `shown listings keep theirs (${a.theirsShown} of ${a.shownListings})`);
   const ms = await busy();
   check(ms < 250, `idle page: busy ${ms} ms in 5 s`);
 

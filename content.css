@@ -290,6 +290,13 @@ html:not(.mplens-dismiss-on) .mplens-revealed > .mplens-x-wrap .mplens-rehide { 
 /* "Close the gaps": a hidden listing keeps its box but is invisible; the
  * visible ones are translated into the free slots (see compact()) */
 .mplens-ghost { visibility: hidden !important; pointer-events: none !important; }
+/* Facebook animates a loading shimmer on a listing until its photo loads.
+ * A hidden listing's photo far down the page never loads, so its shimmer ran
+ * forever, unseen, and kept Chrome redrawing an idle page. Paused (our own
+ * placeholder shimmer on the ghost itself is left alone). */
+html .mplens-ghost *, html .mplens-ghost:not(.mplens-filler-live) {
+  animation-play-state: paused !important;
+}
 
 /* Loading indicator: a card that's still being checked (an image being
  * scored, a city being looked up, text not rendered yet) shows a shimmering

@@ -1968,10 +1968,29 @@
     for (const m of muts) for (const [k, n] of Object.entries(m.kinds)) kinds[k] = (kinds[k] || 0) + n;
     for (const p of passes) for (const w of p.why.split(", ")) whys[w] = (whys[w] || 0) + 1;
     const top = (o, n) => Object.fromEntries(Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, n));
+    // every animation running, by name: where it is (in a hidden listing, a
+    // shown one, elsewhere on the page), whether on screen, what it animates
     const anims = {};
     for (const a of document.getAnimations()) {
+      if (a.playState !== "running") continue;
       const name = a.animationName || (a.transitionProperty ? "transition " + a.transitionProperty : "script");
-      anims[name] = (anims[name] || 0) + 1;
+      const g = anims[name] ||= { n: 0, inHiddenListing: 0, inShownListing: 0, elsewhere: 0, onScreen: 0, props: [] };
+      g.n++;
+      const el = a.effect && a.effect.target;
+      if (el && el.closest) {
+        const cell = el.closest(".mplens-row > *");
+        if (cell && (cell.classList.contains("mplens-ghost") || cell.querySelector('[data-mplens^="hide"]'))) g.inHiddenListing++;
+        else if (cell) g.inShownListing++;
+        else g.elsewhere++;
+        const r = el.getBoundingClientRect();
+        if (r.bottom > 0 && r.top < innerHeight && r.width > 0) g.onScreen++;
+        if (!g.example) g.example = `${el.tagName.toLowerCase()} ${Math.round(r.width)}×${Math.round(r.height)}`;
+      }
+      try {
+        for (const kf of a.effect.getKeyframes()) for (const k of Object.keys(kf)) {
+          if (!["offset", "easing", "composite", "computedOffset"].includes(k) && !g.props.includes(k)) g.props.push(k);
+        }
+      } catch (e) {}
     }
     return {
       seconds: 30,

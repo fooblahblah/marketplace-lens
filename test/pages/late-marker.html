@@ -8,11 +8,15 @@ body { margin: 0; font: 14px sans-serif } #feed { width: 1282px }
 .row { display: flex; flex-wrap: wrap; margin: -4px }
 .c { flex: 1 1 0px; min-width: 242px; max-width: 381px; padding: 0 4px; display: flex; flex-direction: column }
 .c .img { height: 300px; background: #ccc } .c a > div { display: block }
+/* ?glimmer: each photo shimmers forever, like Facebook's photo placeholder */
+@keyframes fbglimmer { from { opacity: .5 } to { opacity: 1 } }
+.glimmer .c .img { animation: fbglimmer 1s infinite alternate }
 </style></head><body><div id="feed"></div>
 <script>
 let n = 9700, batches = 0;
 const MAX = +new URLSearchParams(location.search).get("max") || 40;   // ?max=: batches available
 const EVERY = +new URLSearchParams(location.search).get("every") || 0; // ?every=N: 1 listing in N shown (default 1 a batch)
+if (new URLSearchParams(location.search).has("glimmer")) document.body.classList.add("glimmer");
 function batch() {
   batches++;
   const r = document.createElement("div"); r.className = "row";

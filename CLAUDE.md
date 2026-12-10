@@ -38,6 +38,12 @@ the features; this file is the working context.
   (ghosts drawn in the empty slots at the end) shimmer only on screen: a CSS
   background animation restyles every frame, and hundreds of them below the
   screen kept an idle page busy ~28% of the time (`test/idle.test.mjs`).
+  Animations inside hidden listings are paused (CSS): Facebook shimmers a
+  listing until its photo loads, hidden listings' photos never load, and the
+  real page had ~60 of those running forever (Dec 10 2026 debug report: our
+  own idle work was 0 ms, yet 7-11 W vs 5-6 W). Compositor animations like
+  these don't show up as main-thread time; the report's `idle.animationsRunning`
+  shows where each runs.
 - `background.js`: geocoding (open-meteo, zippopotam), and image requests
   (messages to the offscreen page). Failure codes shown to the user:
   no-access, no-gpu, no-runtime, loading, slow, error. Facebook's photo host
