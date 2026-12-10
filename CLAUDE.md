@@ -34,7 +34,10 @@ the features; this file is the working context.
   re-laid everything made the page jump). Look-ahead: Facebook's load marker
   is drawn just inside its 1000px range until shown cards reach 3 screens
   below the window (or 600 listings are loaded below it), so the feed keeps
-  loading in the background while you look (`moveLoadMarker`).
+  loading in the background while you look (`moveLoadMarker`). Placeholders
+  (ghosts drawn in the empty slots at the end) shimmer only on screen: a CSS
+  background animation restyles every frame, and hundreds of them below the
+  screen kept an idle page busy ~28% of the time (`test/idle.test.mjs`).
 - `background.js`: geocoding (open-meteo, zippopotam), and image requests
   (messages to the offscreen page). Failure codes shown to the user:
   no-access, no-gpu, no-runtime, loading, slow, error. Facebook's photo host
@@ -79,7 +82,7 @@ the features; this file is the working context.
 Headless Chrome over CDP (`test/cdp.mjs`, no dependencies), with an HTTPS mock
 of www.facebook.com and of Facebook's photo host (`test/mock-server.mjs`,
 `test/pages/*.html`). Run with node, e.g. `node test/holes.test.mjs`.
-- `holes`, `load-marker`, `lookahead`, `load-cycles`, `repeats`, `launcher-drag`,
+- `holes`, `load-marker`, `lookahead`, `load-cycles`, `idle`, `repeats`, `launcher-drag`,
   `engine-start`, `engine`, `engine-loading` (the last two need `vendor/` and
   `lab/photos/`, WebGPU flags below, and download the 372 MB model each run).
 - Env: `MPLENS_CHROME` (browser binary; default `/usr/bin/google-chrome-stable`;

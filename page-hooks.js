@@ -206,8 +206,10 @@
       const until = next ?? Infinity;
       const rows = batches.filter((b) => b.t >= r.t && b.t < until);
       const lastRow = rows.length ? rows[rows.length - 1].t : null;
-      // the marker Facebook watched last before its next request
-      const added = sentinel.filter((e) => e.ev === "added" && e.t >= r.t && e.t < until);
+      // the marker Facebook watched last before its next request: after this
+      // request started, up to and including the next one's start (they can
+      // fall in the same millisecond)
+      const added = sentinel.filter((e) => e.ev === "added" && e.t > r.t && e.t <= until);
       const marker = added[added.length - 1] || null;
       const fire = marker && sentinel.find((e) => e.ev === "in" && e.t >= marker.t && e.t <= until);
       const rel = (t) => t == null ? null : t - end;    // ms after the answer finished

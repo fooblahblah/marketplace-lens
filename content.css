@@ -318,10 +318,12 @@ html .mplens-ghost.mplens-filler {
   background-size: 300% 100%;
   background-clip: content-box;
   border-radius: 8px;
-  animation: mplens-shimmer 1.6s linear infinite;
+  background-position: 50% 0;
 }
+/* only placeholders on screen shimmer (content.js): it restyles every frame */
+html .mplens-ghost.mplens-filler.mplens-filler-live { animation: mplens-shimmer 1.6s linear infinite; }
 html .mplens-ghost.mplens-filler > * { visibility: hidden !important; }
-@media (prefers-reduced-motion: reduce) { html .mplens-ghost.mplens-filler { animation: none; } }
+@media (prefers-reduced-motion: reduce) { html .mplens-ghost.mplens-filler.mplens-filler-live { animation: none; } }
 
 /* image filter not working: the pill warns, the hidden list explains */
 #mplens-launcher.mplens-warn { color: #f5b7b1; border-color: #c0392b; box-shadow: 0 4px 16px rgba(0,0,0,.32), 0 0 0 3px rgba(192,57,43,.18); }

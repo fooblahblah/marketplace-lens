@@ -1078,7 +1078,12 @@
   // browser restyle and re-lay out the whole feed on every pass, and passes
   // got slower as the feed grew (~1 s per batch at 450 listings).
   const shifted = new Map();
-  const fillers = new Set();                 // ghosts drawn as loading placeholders
+  // ghosts drawn as loading placeholders -> whether that one shimmers. Only
+  // those on screen do: the shimmer restyles every frame, and with hundreds of
+  // placeholders below the screen (interests mode, look-ahead) an idle page
+  // was busy ~28% of the time. The others are drawn still; the pass that runs
+  // when scrolling stops makes the ones you scrolled to shimmer.
+  const fillers = new Map();
   // A card that's showing keeps its slot: only cards still being checked,
   // or just shown, are placed, into the free slots. Everything is re-packed
   // only after something you do (dismiss, show, hide again, settings).
@@ -1104,7 +1109,7 @@
     compactDirty = false;
     const why = [...dirtyWhy].join(", ");
     dirtyWhy.clear();
-    try { compact(why); } catch (e) { applyShifts(new Map(), new Set()); }
+    try { compact(why); } catch (e) { applyShifts(new Map(), new Map()); }
   }
 
   const shiftValue = (s) => s && (s.dx || s.dy) ? `${s.dx}px ${s.dy}px` : "";
@@ -1115,7 +1120,8 @@
     // translate, then scale from the top left corner (transform-origin 0 0)
     return { x: r.left - s.dx + sx, y: r.top - s.dy + sy, w: r.width / s.sx, h: r.height / s.sy };
   }
-  // draw `want` (element -> shift) and `wantFillers`, touching only changes
+  // draw `want` (element -> shift) and `wantFillers` (element -> shimmers),
+  // touching only changes
   function applyShifts(want, wantFillers) {
     for (const [el, s] of shifted) {
       if (want.has(el)) continue;
@@ -1139,8 +1145,17 @@
       }
       shifted.set(el, s);
     }
-    for (const el of fillers) if (!wantFillers.has(el)) { el.classList.remove("mplens-filler"); fillers.delete(el); }
-    for (const el of wantFillers) if (!fillers.has(el)) { el.classList.add("mplens-filler"); fillers.add(el); }
+    for (const el of fillers.keys()) {
+      if (wantFillers.has(el)) continue;
+      el.classList.remove("mplens-filler", "mplens-filler-live");
+      fillers.delete(el);
+    }
+    for (const [el, live] of wantFillers) {
+      if (fillers.get(el) === live) continue;
+      if (!fillers.has(el)) el.classList.add("mplens-filler");
+      el.classList.toggle("mplens-filler-live", live);
+      fillers.set(el, live);
+    }
   }
 
   function slotCells(row) {
@@ -1155,7 +1170,7 @@
   }
 
   function compact(why) {
-    const want = new Map(), wantFillers = new Set();
+    const want = new Map(), wantFillers = new Map();
     try {
       layOut(why, want, wantFillers);
     } finally {
@@ -1285,7 +1300,7 @@
           const ghost = ghosts[i];
           if (!ghost) return;
           draw(ghost.el, slot.x - ghost.x, slot.y - ghost.y);
-          wantFillers.add(ghost.el);
+          wantFillers.set(ghost.el, onScreen(slot));
           // the hidden card may be a different size from the slot: scale it,
           // visually only, so placeholders line up with the cards around them
           const sx = slot.w / ghost.w, sy = slot.h / ghost.h;
