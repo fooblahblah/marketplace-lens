@@ -10,8 +10,9 @@ the features; this file is the working context.
 
 ## How the owner uses it
 - Browses with the image filter in **"Show only listings matching my
-  interests"** mode (dirt bikes, mountain bikes, bike/moto parts, pickups /
-  off-road, riding gear) plus the block categories. Blocking junk category by
+  interests"** mode (dirt bikes, mountain bikes, bike/moto parts, riding gear;
+  the default list, which dropped pickups / off-road on 2026-12-11) plus the
+  block categories. Blocking junk category by
   category felt futile; treat interests mode as the main experience. Interests
   mode doesn't apply on search results (`?query=` or `/search/`): a "land
   cruiser" search showed mostly bikes, because Land Cruisers lost to the

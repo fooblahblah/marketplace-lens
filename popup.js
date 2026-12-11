@@ -34,7 +34,6 @@ const DEFAULTS = {
     "a photo of a dirt bike or motorcycle",
     "a photo of a mountain bike or e-bike",
     "a photo of bicycle or motorcycle parts",
-    "a photo of a pickup truck or off-road vehicle",
     "a photo of riding gear or a helmet"
   ],
   imageThreshold: 0.5,

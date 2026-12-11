@@ -37,7 +37,12 @@ function extensionCopy(name, allowPhotos, { noVendor = false } = {}) {
 const server = startMockServer(8765, { photosDir: photos });
 let failures = 0;
 const check = (ok, what) => { console.log(`${ok ? "PASS" : "FAIL"}: ${what}`); if (!ok) failures++; };
+// interests: explicit (the built-in ones, pre-computed), so the test doesn't
+// follow changes to the defaults
 const SETTINGS = { imageFilter: true, imageCategories: ["posing", "animals"],
+                   imageInterests: ["a photo of a dirt bike or motorcycle", "a photo of a mountain bike or e-bike",
+                                    "a photo of bicycle or motorcycle parts", "a photo of a pickup truck or off-road vehicle",
+                                    "a photo of riding gear or a helmet"],
                    imageInterestsOn: true, imageLearn: true };
 const ask = (b, s, msg) => b.ev(`new Promise((r) => chrome.runtime.sendMessage(${JSON.stringify(msg)}, r))`, s);
 
@@ -142,7 +147,7 @@ async function cards(b, sessionId) {
     const hiddenOf = (kind) => of(kind).filter((c) => c.state.startsWith("hide")).length;
     check(shownOf("dirtbike") + shownOf("mtb") + shownOf("pickup") >= 7, "typed interests: bikes and pickups shown (7+ of 9)");
     check(hiddenOf("sofa") + hiddenOf("house") >= 5, "typed interests: sofas and houses hidden (5+ of 6)");
-    await b.ev(`chrome.storage.sync.remove("imageInterests")`, pop.sessionId);
+    await b.ev(`chrome.storage.sync.set({ imageInterests: ${JSON.stringify(SETTINGS.imageInterests)} })`, pop.sessionId);
 
     // a search: "only my interests" becomes "only what I searched for":
     // listings whose title has the search words, and listings whose photo
