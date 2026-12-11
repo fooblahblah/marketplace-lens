@@ -250,7 +250,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.target === "mplens-engine") return;   // for the offscreen page
   if (msg.type === "imageScore") {
     return relay(imageCall("score", { items: msg.items, prompts: msg.prompts, interests: msg.interests || [],
-                                      threshold: msg.threshold, from: pageOf(sender) }), sendResponse);
+                                      like: msg.like || [], threshold: msg.threshold, from: pageOf(sender) }), sendResponse);
   }
   if (msg.type === "imageExampleAdd") {
     return relay(imageCall("addExamples", { items: msg.items, from: pageOf(sender) }), sendResponse);

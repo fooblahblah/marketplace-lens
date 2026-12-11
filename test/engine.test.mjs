@@ -69,6 +69,21 @@ async function cards(b, sessionId) {
     check(h.state === "ready" && !h.error, `model loads (${h.error || h.state})`);
     await ask(b, pop.sessionId, { type: "imageExampleRemove", all: true });
 
+    // likeness to seed photos (a search's title matches): the best cosine
+    // between a photo and any seed photo; unknown seeds are skipped
+    {
+      const photo = (f) => ({ id: "p-" + f, image_url: "https://scontent.xx.fbcdn.net/photos/" + f + ".jpg", title: f });
+      const sc = await ask(b, pop.sessionId, { type: "imageScore", prompts: [], interests: [],
+        items: ["pickup-00", "pickup-01", "pickup-07", "sofa-00", "house-00"].map(photo), like: ["p-pickup-00", "p-nope"] });
+      const L = Object.fromEntries((sc.results || []).map((r) => [r.id.slice(2), r.likeness]));
+      console.log(`   likeness to pickup-00: ${JSON.stringify(L)}${sc.error ? " error: " + sc.error : ""}`);
+      check(L["pickup-00"] > 0.99, `a seed is like itself (${L["pickup-00"]})`);
+      check(L["pickup-01"] >= 0.7 && L["pickup-07"] >= 0.7, `pickups are like the pickup seed (${L["pickup-01"]}, ${L["pickup-07"]})`);
+      check(L["sofa-00"] < 0.7 && L["house-00"] < 0.7, `sofa and house aren't (${L["sofa-00"]}, ${L["house-00"]})`);
+      const none = await ask(b, pop.sessionId, { type: "imageScore", prompts: [], interests: [], items: [photo("sofa-00")], like: [] });
+      check(none.results && none.results[0].likeness === undefined, "no seeds: no likeness");
+    }
+
     const page = await b.open(server.url("engine-cards"));
     let cs, waited = 0;
     t0 = Date.now();

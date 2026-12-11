@@ -507,7 +507,7 @@ function blockExamples() {
 }
 
 /* ---------- the service's operations ---------- */
-async function score({ items, prompts = [], interests = [], neutral = null, from = null }, forced) {
+async function score({ items, prompts = [], interests = [], neutral = null, from = null, like = [] }, forced) {
   const t0 = performance.now();
   await loadShipped();
   await openStore();
@@ -517,6 +517,8 @@ async function score({ items, prompts = [], interests = [], neutral = null, from
   const want = interests.length ? await embedTexts(interests) : null;
   const wantNeutral = want ? await neutralsFor(want, neutral, meta.interestOverlap) : null;
   const ex = blockExamples();
+  // a search's title matches ("seeds"): how much each photo looks like one
+  const likeV = like.map((id) => vecs.get(id) || (photos.get(id) || {}).v).filter(Boolean);
   const results = items.map((it) => {
     const v = vecs.get(it.id);
     if (!v) return { id: it.id, error: "no image" };
@@ -538,6 +540,7 @@ async function score({ items, prompts = [], interests = [], neutral = null, from
       r.similarity = round4(best);
       r.similarTo = bestId;
     }
+    if (likeV.length) r.likeness = round4(Math.max(...likeV.map((s) => dot(s, v))));
     return r;
   });
   return { results, ms: Math.round(performance.now() - t0), examples: ex.length };
