@@ -184,6 +184,32 @@ async function cards(b, sessionId) {
     await b.ev(`history.pushState({}, "", location.pathname + "?query=zzzz"); document.body.append(document.createElement("i"))`, page.sessionId);
     sc = await settle((c) => tally(c, "sofa", /^show/) === 3);
     check(tally(sc, "sofa", /^show/) === 3, `new search, no title matches: sofas shown again (${tally(sc, "sofa", /^show/)}/3)`);
+    // d2. an answer that arrives after another search started counts for
+    // nothing: a listing whose (slow) photo was asked about under "toyota
+    // tacoma" and comes back after Facebook redrew the page for "zzzz"
+    sc = await nav(server.url("search-cards") + "?query=toyota%20tacoma");
+    const slowCard = `<div class="c" id="slow"><a href="/marketplace/item/3000000000000098/"><img src="https://scontent.xx.fbcdn.net/photos/sofa-04.jpg?delay=4000" width="200" height="200"><div>$31</div><div>For sale</div><div>Denver, CO</div></a></div>`;
+    await b.ev(`document.querySelector(".row").insertAdjacentHTML("beforeend", ${JSON.stringify(slowCard)})`, page.sessionId);
+    await sleep(800);
+    await b.ev(`document.getElementById("slow").remove(); history.pushState({}, "", location.pathname + "?query=zzzz"); document.body.append(document.createElement("i"))`, page.sessionId);
+    await sleep(5500);
+    await b.ev(`document.querySelector(".row").insertAdjacentHTML("beforeend", ${JSON.stringify(slowCard)})`, page.sessionId);
+    sc = await settle();
+    check(tally(sc, "sofa-04", /^show/) === 1, `an answer from the previous search doesn't count (${show(sc.filter((x) => x.photo.startsWith("sofa-04")))})`);
+    // d3. the first screen: unrelated listings wait for the title match's
+    // photo (slow, in another batch) instead of showing and then vanishing
+    await b.send("Page.navigate", { url: server.url("search-slow-seed") + "?query=toyota%20tacoma" }, page.sessionId);
+    let flashed = new Set();
+    for (let i = 0; i < 10; i++) {
+      await sleep(250);
+      for (const x of await cards(b, page.sessionId).catch(() => [])) {
+        if (/^(sofa|house)/.test(x.photo) && x.state.startsWith("show")) flashed.add(x.photo);
+      }
+    }
+    sc = await settle();
+    check(flashed.size === 0, `first screen: no unrelated listing shown before the title match's photo (${[...flashed].join(", ") || "none"})`);
+    check(unrelated(sc) === 8,
+          `first screen: then hidden as not like your search (${show(sc)})`);
     // e. interests mode off: a search hides nothing for not being like it
     await b.ev(`chrome.storage.sync.set({ imageInterestsOn: false })`, pop.sessionId);
     sc = await nav(server.url("search-cards") + "?query=toyota%20tacoma");

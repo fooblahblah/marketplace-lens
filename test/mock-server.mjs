@@ -8,7 +8,7 @@ import { createServer } from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-// photosDir: also serve its files at https://scontent.xx.fbcdn.net/photos/<file>
+// photosDir: also serve its files at https://scontent.xx.fbcdn.net/photos/<file>[?delay=<ms>]
 // (Facebook's photo host, for the image filter in this browser)
 export function startMockServer(port = 8765, { photosDir } = {}) {
   const dir = mkdtempSync(join(process.env.MPLENS_TEST_TMP || tmpdir(), "mplens-cert-"));
@@ -21,8 +21,9 @@ export function startMockServer(port = 8765, { photosDir } = {}) {
       if (photosDir && /fbcdn\.net$/.test((req.headers.host || "").split(":")[0]) && path.startsWith("/photos/")) {
         const f = join(photosDir, path.slice("/photos/".length).replace(/[^\w.-]/g, ""));
         if (!existsSync(f)) { res.writeHead(404); res.end(); return; }
-        res.writeHead(200, { "Content-Type": "image/jpeg" });
-        res.end(readFileSync(f));
+        // ?delay=<ms>: a slow photo (test/engine.test.mjs)
+        const delay = Number(new URL(req.url, "https://x").searchParams.get("delay")) || 0;
+        setTimeout(() => { res.writeHead(200, { "Content-Type": "image/jpeg" }); res.end(readFileSync(f)); }, delay);
         return;
       }
       // a page can say what its "GraphQL" request should get back:

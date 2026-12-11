@@ -378,7 +378,7 @@
       }
       if (changes.imagePrompts || changes.imageCategories || changes.imageFilter ||
           changes.imageLearn || changes.imageLearnedOff ||
-          changes.imageInterestsOn || changes.imageInterests) { imgVerdicts.clear(); searchSeeds.clear(); }
+          changes.imageInterestsOn || changes.imageInterests) { imgVerdicts.clear(); searchSeeds.clear(); ruleGen++; }
       if (changes.imageInterestsOn || changes.imageInterests) fetchLearned();
       if (changes.imageInterestsOn || changes.imageFilter) ruleKeyHere = imageRuleKey();
       if (changes.imageFilter) { setImgProblem(null); imgDownUntil = 0; fetchLearned(); }
@@ -775,10 +775,12 @@
     if (interestsApply() && res.interestShare != null && res.interestShare < settings.imageThreshold) {
       return { hide: true, reason: "not-interest" };
     }
-    // on a search: not named like it, and its photo isn't like one that is
-    // (no title match yet: no likeness, shown)
-    if (res.likeness != null && res.likeness < LIKE_MIN && !titleMatchesSearch(title)) {
-      return { hide: true, reason: "not-like-search" };
+    // on a search: not named like it, and its photo isn't like one that is.
+    // No likeness: asked before any title match was known; it waits while a
+    // title match is on its way or known (the recheck asks again), else shown.
+    if (searchRule().length && !titleMatchesSearch(title)) {
+      if (res.likeness === undefined) return searchSeeds.size || titleMatchPending() ? PENDING : SHOW;
+      if (res.likeness < LIKE_MIN) return { hide: true, reason: "not-like-search" };
     }
     return SHOW;
   }
@@ -838,13 +840,19 @@
   function sendImages(items) {
     let settled = false;
     // a search's title matches so far, and those in this batch
-    const like = searchRule().length
-      ? [...new Set([...searchSeeds, ...items.filter((it) => titleMatchesSearch(it.title)).map((it) => it.id)])] : [];
+    const gen = ruleGen;
+    const matches = searchRule().length ? items.filter((it) => titleMatchesSearch(it.title)).map((it) => it.id) : [];
+    const like = searchRule().length ? [...new Set([...searchSeeds, ...matches])] : [];
+    for (const id of matches) searchInFlight.add(id);
     const sentAt = now();
     const finish = (results, problem) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      for (const id of matches) searchInFlight.delete(id);
+      // asked under another rule (another search, the feed, other settings):
+      // the cards were sent again under the new one; this answer counts for nothing
+      if (gen !== ruleGen) return;
       const t = now();
       imgTiming.responses.push({ sentAt, ms: t - sentAt, n: items.length, code: results ? null : (problem && problem.code) || "error" });
       if (imgTiming.responses.length > 200) imgTiming.responses.shift();
@@ -891,7 +899,10 @@
         }
       }
       reprocessIds(items.map((it) => it.id));
-      if (seedsGrew) scheduleSearchRecheck();
+      // a title match answered (or failed), or listings answered without a
+      // likeness while one is known: decide the listings waiting on it
+      if (searchRule().length && (seedsGrew || matches.length ||
+          (searchSeeds.size && (results || []).some((r) => r.likeness === undefined)))) scheduleSearchRecheck();
       if (recovered) retryFailed();
     };
     const timer = setTimeout(() => finish(null, { code: "slow", message: "the image filter is too slow to answer" }), imgTimeoutMs());
@@ -946,6 +957,10 @@
   const LIKE_MIN = 0.7;
   const SEARCH_RECHECK_MS = 250;
   const searchSeeds = new Set();            // ids of title matches with a verdict (photo known)
+  const searchInFlight = new Set();         // ids of title matches asked about, not answered yet
+  let ruleGen = 0;                          // bumped when verdicts are cleared: older answers are dropped
+  const titleMatchPending = () => searchInFlight.size > 0 ||
+    [...imgQueue.values()].some((it) => titleMatchesSearch(it.title));
   const searchRule = () => (settings.imageFilter && settings.imageInterestsOn && onSearchPage()
     ? MPLENS_SEARCH.searchWords(location.href) : []);
   const titleMatchesSearch = (title) => MPLENS_SEARCH.titleMatches(title, searchRule());
@@ -955,6 +970,7 @@
   function scheduleSearchRecheck() {
     clearTimeout(searchRecheckTimer);
     searchRecheckTimer = setTimeout(() => {
+      if (!searchRule().length) return;
       const ids = [];
       for (const [id, v] of imgVerdicts) {
         if (v.state !== "done" || titleMatchesSearch(v.title)) continue;
@@ -974,9 +990,11 @@
     if (ruleKeyHere === null) { ruleKeyHere = now; return; }
     if (now === ruleKeyHere) return;
     ruleKeyHere = now;
+    clearTimeout(searchRecheckTimer);
     if (!settings.imageFilter) return;
     imgVerdicts.clear();
     searchSeeds.clear();
+    ruleGen++;
     fullPass();
   }
 
