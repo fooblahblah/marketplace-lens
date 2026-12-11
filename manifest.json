@@ -43,7 +43,7 @@
     },
     {
       "matches": ["*://*.facebook.com/marketplace/*"],
-      "js": ["image-categories.js", "content.js"],
+      "js": ["image-categories.js", "search-match.js", "content.js"],
       "css": ["content.css"],
       "run_at": "document_start"
     }
