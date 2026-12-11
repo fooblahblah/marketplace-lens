@@ -38,6 +38,7 @@
     steerFb: false,        // best-effort: push center lat/long/radius into FB URL
     tidyGrid: true,        // collapse layout gaps left by hidden cards
     showDismiss: true,     // × button on each card
+    showDates: true,       // how long ago each listing was posted, on its photo
     hideSponsored: true,   // hide cards labelled "Sponsored"
     hideRepeats: true,     // hide a listing's second copy in the feed
     hideStyle: "compact",  // "compact": close the gaps; "cover": tile over it; "remove"
@@ -424,7 +425,77 @@
   function syncRootClasses() {
     root.classList.toggle("mplens-gate", !!settings.enabled);
     root.classList.toggle("mplens-dismiss-on", !!(settings.enabled && settings.showDismiss));
+    const dates = !!(settings.enabled && settings.showDates);
+    if (root.classList.contains("mplens-dates-on") !== dates || datesAsked === null) {
+      root.classList.toggle("mplens-dates-on", dates);
+      // page-hooks.js reads the dates from Facebook's data only while on
+      document.dispatchEvent(new CustomEvent(dates ? "mplens-dates-on" : "mplens-dates-off"));
+      datesAsked = dates;
+      if (dates) refreshAllDates();
+    }
   }
+
+  /* ---------- when each listing was posted ----------
+   * Facebook's data has each listing's creation_time; page-hooks.js passes
+   * them here (listing ID -> Unix seconds) and the age is drawn at the top
+   * right of the card's photo. */
+  const listedAt = new Map();
+  let datesAsked = null;
+  document.addEventListener("mplens-dates", (e) => {
+    let got;
+    try { got = JSON.parse(e.detail); } catch (err) { return; }
+    const fresh = [];
+    for (const [id, t] of Object.entries(got)) {
+      if (listedAt.get(id) !== t) { listedAt.set(id, t); fresh.push(id); }
+    }
+    // cards drawn before their dates arrived
+    if (!ready || !settings.showDates) return;
+    for (const id of fresh) {
+      for (const a of document.querySelectorAll(`a[href*="/marketplace/item/${id}"]`)) {
+        const c = cellFor(a);
+        if (!c.fallback && a.dataset.mplens === "show") ensureDate(c.cell, id);
+      }
+    }
+  });
+  function ageLabel(t) {
+    const d = Math.max(0, Date.now() / 1000 - t);
+    if (d < 3600) return Math.max(1, Math.round(d / 60)) + "m";
+    if (d < 86400) return Math.round(d / 3600) + "h";
+    if (d < 14 * 86400) return Math.round(d / 86400) + "d";
+    if (d < 60 * 86400) return Math.round(d / (7 * 86400)) + "w";
+    if (d < 365 * 86400) return Math.round(d / (30 * 86400)) + "mo";
+    return Math.round(d / (365 * 86400)) + "y";
+  }
+  function renderAge(tag) {
+    const t = +tag.dataset.t;
+    tag.textContent = ageLabel(t);
+    tag.title = "Listed " + new Date(t * 1000).toLocaleString(undefined,
+      { weekday: "short", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+    tag.classList.toggle("mplens-age-new", Date.now() / 1000 - t < 86400);
+  }
+  function ensureDate(cell, id) {
+    if (!settings.showDates || !id) return;
+    const t = listedAt.get(id);
+    if (t == null) return;
+    let tag = cell.querySelector(":scope > .mplens-age");
+    if (!tag) {
+      // positioned against the card (a static flex item: making it relative
+      // moves nothing), inside its padding, so it sits on the photo's corner
+      if (getComputedStyle(cell).position === "static") cell.classList.add("mplens-pos");
+      const cs = getComputedStyle(cell);
+      tag = document.createElement("span");
+      tag.className = "mplens-age";
+      tag.style.top = `calc(${cs.paddingTop} + 8px)`;
+      tag.style.right = `calc(${cs.paddingRight} + 8px)`;
+      cell.prepend(tag);
+    }
+    if (tag.dataset.t !== String(t)) { tag.dataset.t = String(t); renderAge(tag); }
+  }
+  function refreshAllDates() {
+    for (const tag of document.querySelectorAll(".mplens-age")) renderAge(tag);
+  }
+  // ages move on ("5h" becomes "6h"): relabel now and then (no animation)
+  setInterval(() => { if (settings.showDates && !document.hidden) refreshAllDates(); }, 5 * 60 * 1000);
 
   /* ---------- geocoding bridge ---------- */
   function haversineMiles(a, b) {
@@ -1040,7 +1111,10 @@
     }
     setHidden(cell, !!r.hide, r.reason, c.fallback);
     cell.classList.toggle("mplens-revealed", !!r.revealed);
-    if (!r.hide) ensureCardButtons(cell, !!listingId(anchor) && settings.showDismiss, !!r.revealed);
+    if (!r.hide) {
+      ensureCardButtons(cell, !!listingId(anchor) && settings.showDismiss, !!r.revealed);
+      ensureDate(cell, listingId(anchor));
+    }
   }
 
   /* ---------- hiding: remove or cover ----------
@@ -1597,6 +1671,7 @@
   function isOurs(n) {
     return n.nodeType === 1 &&
       (n.classList.contains("mplens-x-wrap") || n.classList.contains("mplens-cover") ||
+       n.classList.contains("mplens-age") ||
        (n.id || "").startsWith("mplens-"));
   }
 

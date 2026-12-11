@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<!-- Listing dates (test/dates.test.mjs): like Facebook, the cards show no
+     date, but the page's embedded JSON and its "load more" answer carry each
+     listing's creation_time. 7005 has none. Times are relative to now. -->
+<html><head><meta charset="utf-8"><style>
+body { margin: 0; font: 14px sans-serif } #feed { width: 1282px }
+.row { display: flex; flex-wrap: wrap; margin: -4px }
+.c { flex: 1 1 0px; min-width: 242px; max-width: 381px; padding: 0 4px; display: flex; flex-direction: column }
+.c .img { height: 300px; background: #ccc } .c a > div { display: block }
+</style></head><body><div id="feed"></div>
+<script>
+const now = Math.round(Date.now() / 1000), H = 3600, D = 86400;
+const AGE = { 7001: 3 * H, 7002: 2 * D, 7003: 21 * D, 7004: 200 * D, 7006: 20 * 60, 7007: 10 * D, 7008: 400 * D };
+const listing = (id) => ({ __typename: "GroupCommerceProductItem", id: String(id), marketplace_listing_title: "Item " + id,
+                           creation_time: now - AGE[id], listing_price: { amount: "10" } });
+function row(ids) {
+  const r = document.createElement("div"); r.className = "row";
+  for (const id of ids) {
+    const c = document.createElement("div"); c.className = "c";
+    c.innerHTML = '<a href="/marketplace/item/' + id + '/"><div class="img"></div><div>$' + id + '</div><div>Item ' + id + '</div><div>Denver, CO</div></a>';
+    r.append(c);
+  }
+  const wrap = document.createElement("div"); wrap.append(r);
+  document.getElementById("feed").append(wrap);
+}
+// the first listings' data, embedded in the page (as Facebook does)
+const data = document.createElement("script");
+data.type = "application/json";
+data.textContent = JSON.stringify({ require: [[{ edges: [7001, 7002, 7003, 7004].map((id) => ({ node: { listing: listing(id) } })) }]] });
+document.body.append(data);
+row([7001, 7002, 7003, 7004, 7005]);
+// "load more": the answer has the dates (one listing also as a partial copy without one, as Facebook sends)
+setTimeout(() => {
+  const answer = JSON.stringify({ data: { feed: { edges: [7006, 7007, 7008].map((id) => ({ node: { listing: listing(id) } })) } } }) + "\n" +
+                 JSON.stringify({ data: { node: { __typename: "GroupCommerceProductItem", id: "7006", is_sold: false } } });
+  const x = new XMLHttpRequest();
+  x.open("POST", "/api/graphql/");
+  x.addEventListener("load", () => row([7006, 7007, 7008]));
+  x.send(new URLSearchParams({ fb_api_req_friendly_name: "MarketplaceCometBrowseFeedLightPaginationQuery", mock_response: answer }).toString());
+}, 1200);
+</script></body></html>

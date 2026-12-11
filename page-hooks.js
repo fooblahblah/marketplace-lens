@@ -150,6 +150,11 @@
     return nativeOpen.call(this, method, url, ...rest);
   };
   XMLHttpRequest.prototype.send = function (body) {
+    if (datesOn && /graphql/.test(this.__mplensUrl || "")) {
+      this.addEventListener("load", () => {
+        try { if (!this.responseType || this.responseType === "text") sendDates(this.responseText); } catch (e) {}
+      }, { once: true });
+    }
     if (active && /graphql/.test(this.__mplensUrl || "")) {
       const t0 = now(), name = queryName(body);
       let first = null;                              // first bytes of the answer
@@ -162,6 +167,9 @@
   window.fetch = function (input, init) {
     const url = typeof input === "string" ? input : (input && input.url) || "";
     const p = nativeFetch.apply(this, arguments);
+    if (datesOn && /graphql/.test(url)) {
+      p.then((r) => r.clone().text()).then(sendDates, () => {});
+    }
     if (active && /graphql/.test(url)) {
       const t0 = now(), name = queryName(init && init.body);
       // headers arrive first; the body may stream after
@@ -170,6 +178,66 @@
     }
     return p;
   };
+
+  /* ---------- when each listing was posted ----------
+   * The cards don't show it, but Facebook's data has it: every listing in the
+   * page's embedded data and in its "load more" answers carries creation_time
+   * (Unix seconds). Read from those and passed to content.js as JSON text (an
+   * event's detail object doesn't cross from this world to the extension's).
+   * Only while content.js says the option is on ("mplens-dates-on"). */
+  let datesOn = false;
+  function listingDates(root, out) {
+    const walk = (v) => {
+      if (!v || typeof v !== "object") return;
+      if (Array.isArray(v)) { for (const x of v) walk(x); return; }
+      if (typeof v.creation_time === "number" && typeof v.id === "string" && /^\d+$/.test(v.id)) out[v.id] = v.creation_time;
+      for (const k in v) walk(v[k]);
+    };
+    walk(root);
+    return out;
+  }
+  function sendDates(text) {
+    if (!text || text.indexOf("creation_time") < 0) return;
+    const out = {};
+    for (const line of String(text).split("\n")) {
+      const s = line.replace(/^for \(;;\);/, "").trim();
+      if (!s || s.indexOf("creation_time") < 0) continue;
+      try { listingDates(JSON.parse(s), out); } catch (e) { /* not JSON */ }
+    }
+    if (Object.keys(out).length) document.dispatchEvent(new CustomEvent("mplens-dates", { detail: JSON.stringify(out) }));
+  }
+  // the first listings come in the page itself, in JSON <script>s, some added
+  // while the page builds
+  const seenScripts = new WeakSet();
+  function scanScripts(root) {
+    for (const s of root.querySelectorAll ? root.querySelectorAll('script[type="application/json"]') : []) {
+      if (seenScripts.has(s)) continue;
+      seenScripts.add(s);
+      sendDates(s.textContent);
+    }
+  }
+  // (only added <script>s are looked at, and only until shortly after the
+  // page has loaded: later listings come in "load more" answers)
+  const scriptWatch = new MutationObserver((records) => {
+    for (const r of records) for (const n of r.addedNodes) {
+      if (n.nodeName === "SCRIPT" && n.type === "application/json" && !seenScripts.has(n)) {
+        seenScripts.add(n);
+        sendDates(n.textContent);
+      }
+    }
+  });
+  let scriptWatchEnded = false;
+  addEventListener("load", () => {
+    if (datesOn) scanScripts(document);
+    setTimeout(() => { scriptWatchEnded = true; scriptWatch.disconnect(); if (datesOn) scanScripts(document); }, 5000);
+  }, { once: true });
+  document.addEventListener("mplens-dates-on", () => {
+    if (datesOn) return;
+    datesOn = true;
+    scanScripts(document);
+    if (!scriptWatchEnded) scriptWatch.observe(document.documentElement, { childList: true, subtree: true });
+  });
+  document.addEventListener("mplens-dates-off", () => { datesOn = false; scriptWatch.disconnect(); });
 
   // listing count over time (from activation on)
   let count = 0, queued = false;

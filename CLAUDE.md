@@ -49,6 +49,13 @@ the features; this file is the working context.
   own idle work was 0 ms, yet 7-11 W vs 5-6 W). Compositor animations like
   these don't show up as main-thread time; the report's `idle.animationsRunning`
   shows where each runs.
+- Listing dates: Facebook's data has `creation_time` (Unix s) on every listing
+  (cards don't show it). `page-hooks.js` reads it from the page's embedded JSON
+  `<script>`s (watched only until 5 s after load) and from GraphQL answers
+  containing "creation_time", while `showDates` is on ("mplens-dates-on"),
+  and passes `{id: time}` as JSON text in "mplens-dates" (event detail objects
+  don't cross worlds). `content.js` draws `.mplens-age` at the photo's top
+  right (`test/dates.test.mjs`; probe: `lab/listing-fields-probe.js`).
 - `background.js`: geocoding (open-meteo, zippopotam), and image requests
   (messages to the offscreen page). Failure codes shown to the user:
   no-access, no-gpu, no-gpu-memory, no-runtime, loading, slow, error. Facebook's photo host
@@ -93,7 +100,7 @@ the features; this file is the working context.
 Headless Chrome over CDP (`test/cdp.mjs`, no dependencies), with an HTTPS mock
 of www.facebook.com and of Facebook's photo host (`test/mock-server.mjs`,
 `test/pages/*.html`). Run with node, e.g. `node test/holes.test.mjs`.
-- `holes`, `partial-row`, `load-marker`, `lookahead`, `load-cycles`, `idle`, `repeats`, `launcher-drag`,
+- `holes`, `partial-row`, `load-marker`, `lookahead`, `load-cycles`, `idle`, `dates`, `repeats`, `launcher-drag`,
   `engine-start`, `engine`, `engine-loading` (the last two need `vendor/` and
   `lab/photos/`, WebGPU flags below, and download the 372 MB model each run),
   `engine-gpu-memory` (WebGPU, `vendor/`, the model; simulates the graphics

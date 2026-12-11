@@ -25,6 +25,19 @@ export function startMockServer(port = 8765, { photosDir } = {}) {
         res.end(readFileSync(f));
         return;
       }
+      // a page can say what its "GraphQL" request should get back:
+      // POST /api/graphql/ with a mock_response field (else 404, as before)
+      if (req.method === "POST" && path.startsWith("/api/graphql")) {
+        let body = "";
+        req.on("data", (d) => { body += d; });
+        req.on("end", () => {
+          const answer = new URLSearchParams(body).get("mock_response");
+          if (answer == null) { res.writeHead(404); res.end(); return; }
+          res.writeHead(200, { "Content-Type": "text/html" });
+          res.end(answer);
+        });
+        return;
+      }
       const name = path.split("/").filter(Boolean).pop();
       const file = join(pages, name + ".html");
       if (!name || !existsSync(file)) { res.writeHead(404); res.end(); return; }

@@ -42,7 +42,7 @@ So: FB does the coarse server-side narrowing it's good at; we do the strict enfo
 - **Hide listings that ship** — drops cards that say "Ships to you" instead of a city (on by default).
 - **Hide group posts and listings with no city** — drops cards whose city/state can't be read. Posts from Facebook groups show the group's name where the city would be, so they fall under this one; turn it off to see them.
 - **Radius (strict mile cutoff)** — set a center (US ZIP or `City, ST`) and a miles value; each city is geocoded once, cached, and anything past the cutoff is hidden. The hard radius FB won't enforce on desktop.
-- **Recency → Listed within** — Any time / 24 hours / 7 days / 30 days. Re-queries Facebook server-side by setting `daysSinceListed` and reloading. Works on any results surface — the **Browse all** feed, a **category**, or a **search** — but not on item pages. The popup's status line tells you live whether it's *active on this page*, *will apply here*, or *needs a results page*. (FB still has no "older than N", and cards carry no date, so that remains impossible.)
+- **Recency → Listed within** — Any time / 24 hours / 7 days / 30 days. Re-queries Facebook server-side by setting `daysSinceListed` and reloading. Works on any results surface — the **Browse all** feed, a **category**, or a **search** — but not on item pages. The popup's status line tells you live whether it's *active on this page*, *will apply here*, or *needs a results page*. (FB has no "older than N". Cards show no date, but Facebook's data behind them does: see **listing dates** below.)
 - **Sort newest first** / **Local pickup only** — server-side, via FB's own params (also search/category pages).
 - **Keywords → Must include / Exclude** — matched against the whole card text.
 - **Price Min / Max** — pushed to FB server-side *and* enforced locally as a backstop.
@@ -53,6 +53,8 @@ So: FB does the coarse server-side narrowing it's good at; we do the strict enfo
 - **Display → Badge** — bottom-right counter showing hidden count, radius, and recency window when active.
 - **Hidden listings → Hide sponsored listings** — hides Facebook's ad tiles (the tiles in the listing rows labelled "Ad") and any listing card labelled "Sponsored".
 - **Hidden listings → ×** — hover a listing and click × to dismiss it for good. An **Undo** toast appears for a few seconds. **Restore all** brings every dismissed listing back.
+
+- **Listing dates** (Display → *Show when each listing was posted*, on by default) — how long ago each listing was posted, at the top right of its photo (*20m*, *5h*, *3d*, *2w*, *4mo*, *1y*; under a day old is highlighted; hover for the date and time). Facebook doesn't show it on the cards, but every listing in its data has a `creation_time`: `page-hooks.js` reads it from the listings embedded in the page and from each "load more" answer.
 
 Changes save automatically. Server-side ones reload the page; client-side ones apply live.
 
