@@ -15,7 +15,15 @@ the features; this file is the working context.
   category felt futile; treat interests mode as the main experience. Interests
   mode doesn't apply on search results (`?query=` or `/search/`): a "land
   cruiser" search showed mostly bikes, because Land Cruisers lost to the
-  everyday subject "an suv or jeep". Every other filter still applies there.
+  everyday subject "an suv or jeep". There the search takes its place
+  (`search-match.js`, `LIKE_MIN` in `content.js`): listings whose title has
+  the search words ("seeds"), plus listings whose photo is 0.7+ like a seed's
+  (`imageScore` `like` → `likeness`); the rest are hidden as "not like your
+  search"; no title match yet → everything shown. Scoring photos against the
+  search text doesn't work: "stark varg" and "talaria" score ~0 against every
+  photo, and "land cruiser" barely separates Land Cruisers from Jeeps. Photo
+  to photo (Dec 10 2026, Commons photos): a Stark Varg is 0.71–0.85 like other
+  e-motos, 0.42–0.50 like plates. Every other filter still applies there.
 - Chrome loads the extension **unpacked from the clone**. Switching branches
   in that folder changes what Chrome runs (an extension reload then silently
   drops features). Do branch work in a separate git worktree and only update
@@ -100,7 +108,7 @@ the features; this file is the working context.
 Headless Chrome over CDP (`test/cdp.mjs`, no dependencies), with an HTTPS mock
 of www.facebook.com and of Facebook's photo host (`test/mock-server.mjs`,
 `test/pages/*.html`). Run with node, e.g. `node test/holes.test.mjs`.
-- `holes`, `partial-row`, `load-marker`, `lookahead`, `load-cycles`, `idle`, `dates`, `repeats`, `launcher-drag`,
+- `search-match` (plain node), `holes`, `partial-row`, `load-marker`, `lookahead`, `load-cycles`, `idle`, `dates`, `repeats`, `launcher-drag`,
   `engine-start`, `engine`, `engine-loading` (the last two need `vendor/` and
   `lab/photos/`, WebGPU flags below, and download the 372 MB model each run),
   `engine-gpu-memory` (WebGPU, `vendor/`, the model; simulates the graphics

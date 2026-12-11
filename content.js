@@ -378,8 +378,9 @@
       }
       if (changes.imagePrompts || changes.imageCategories || changes.imageFilter ||
           changes.imageLearn || changes.imageLearnedOff ||
-          changes.imageInterestsOn || changes.imageInterests) imgVerdicts.clear();
-      if (changes.imageInterestsOn || changes.imageInterests) { fetchLearned(); interestsAppliedHere = interestsApply(); }
+          changes.imageInterestsOn || changes.imageInterests) { imgVerdicts.clear(); searchSeeds.clear(); }
+      if (changes.imageInterestsOn || changes.imageInterests) fetchLearned();
+      if (changes.imageInterestsOn || changes.imageFilter) ruleKeyHere = imageRuleKey();
       if (changes.imageFilter) { setImgProblem(null); imgDownUntil = 0; fetchLearned(); }
       if (changes.debug) syncDebug();
       settingsChanged();
@@ -743,7 +744,7 @@
     if (v && v.state === "error") return SHOW;
     if (v && v.state === "done") {
       if (v.stale) { v.stale = false; queueImage(id, v.url, v.title); }
-      return imageVerdict(v.res);
+      return imageVerdict(v.res, v.title);
     }
     const url = thumbnailUrl(anchor);
     if (url === undefined) return SHOW;
@@ -762,7 +763,7 @@
     return PENDING;
   }
 
-  function imageVerdict(res) {
+  function imageVerdict(res, title) {
     if (res.blockShare != null && res.blockShare >= settings.imageThreshold) {
       const owner = imagePromptList().owner[res.prompt];
       return { hide: true, reason: owner ? "image-match:" + owner : "image-match" };
@@ -774,11 +775,28 @@
     if (interestsApply() && res.interestShare != null && res.interestShare < settings.imageThreshold) {
       return { hide: true, reason: "not-interest" };
     }
+    // on a search: not named like it, and its photo isn't like one that is
+    // (no title match yet: no likeness, shown)
+    if (res.likeness != null && res.likeness < LIKE_MIN && !titleMatchesSearch(title)) {
+      return { hide: true, reason: "not-like-search" };
+    }
     return SHOW;
   }
 
   // how long cards wait for their photo's verdict (Copy debug report, popup)
   const imgTiming = { queued: new Map(), waits: [], responses: [] };
+
+  // on a search: its words, the title matches, each listing's likeness (to tune LIKE_MIN)
+  function searchReport() {
+    const words = searchRule();
+    if (!words.length) return null;
+    const cards = [];
+    for (const v of imgVerdicts.values()) {
+      if (v.state !== "done" || cards.length >= 80) continue;
+      cards.push({ title: (v.title || "").slice(0, 40), match: titleMatchesSearch(v.title), likeness: v.res.likeness });
+    }
+    return { words, likeMin: LIKE_MIN, seeds: searchSeeds.size, cards };
+  }
 
   function imageTimingReport() {
     const pct = (xs, p) => (xs.length ? xs.slice().sort((a, b) => a - b)[Math.floor((xs.length - 1) * p)] : null);
@@ -798,7 +816,8 @@
                shownOnScreen: cards.filter((a) => a.dataset.mplens === "show" && onScreen(a)).length },
       waitMs: { decided: waits.length, p50: pct(waits, 0.5), p90: pct(waits, 0.9), max: pct(waits, 1) },
       recentWaits: imgTiming.waits.slice(-40),
-      responses: imgTiming.responses.slice(-50)
+      responses: imgTiming.responses.slice(-50),
+      search: searchReport()
     };
   }
 
@@ -818,6 +837,9 @@
 
   function sendImages(items) {
     let settled = false;
+    // a search's title matches so far, and those in this batch
+    const like = searchRule().length
+      ? [...new Set([...searchSeeds, ...items.filter((it) => titleMatchesSearch(it.title)).map((it) => it.id)])] : [];
     const sentAt = now();
     const finish = (results, problem) => {
       if (settled) return;
@@ -856,23 +878,26 @@
       }
       setImgProblem(results ? null : problem || { code: "error", message: "the image filter didn't answer" });
       const byId = new Map((results || []).map((r) => [r.id, r]));
+      let seedsGrew = false;
       for (const it of items) {
         const r = byId.get(it.id);
         const prev = imgVerdicts.get(it.id);
         if (r && !r.error) {
           imgVerdicts.set(it.id, { state: "done", res: r, url: it.image_url, title: it.title });
+          if (like.length && titleMatchesSearch(it.title) && !searchSeeds.has(it.id)) { searchSeeds.add(it.id); seedsGrew = true; }
         } else if (!prev || prev.state !== "done") {
           // show it (never hold a card hostage); kept to check again later
           imgVerdicts.set(it.id, { state: "error", url: it.image_url, title: it.title });
         }
       }
       reprocessIds(items.map((it) => it.id));
+      if (seedsGrew) scheduleSearchRecheck();
       if (recovered) retryFailed();
     };
     const timer = setTimeout(() => finish(null, { code: "slow", message: "the image filter is too slow to answer" }), imgTimeoutMs());
     try {
       chrome.runtime.sendMessage({ type: "imageScore", items, prompts: imagePromptList().list,
-                                   interests: activeInterests(),
+                                   interests: activeInterests(), like,
                                    threshold: settings.imageThreshold }, (resp) => {
         if (chrome.runtime.lastError || !resp) finish(null, { code: "error", message: "the extension's background didn't answer" });
         else if (resp.error) finish(null, { code: resp.code, message: resp.error });
@@ -911,16 +936,47 @@
   function activeInterests() {
     return interestsApply() ? (settings.imageInterests || []) : [];
   }
-  // moving between a feed and a search without a reload: check the photos
-  // again under the other rule (their pictures are cached, so it's quick)
-  let interestsAppliedHere = null;
-  function syncInterestsForPage() {
-    const now = interestsApply();
-    if (interestsAppliedHere === null) { interestsAppliedHere = now; return; }
-    if (now === interestsAppliedHere) return;
-    interestsAppliedHere = now;
+
+  // On a search, "show only my interests" becomes "show only what I searched
+  // for": listings whose title has the search words, and listings whose photo
+  // looks like one of those (similarity LIKE_MIN+: measured Dec 10 2026, a
+  // Stark Varg photo is 0.71-0.85 like other e-motos, plates 0.42-0.50; the
+  // search text itself means nothing to the model for names like "stark
+  // varg"). No title match on the page yet: everything is shown.
+  const LIKE_MIN = 0.7;
+  const SEARCH_RECHECK_MS = 250;
+  const searchSeeds = new Set();            // ids of title matches with a verdict (photo known)
+  const searchRule = () => (settings.imageFilter && settings.imageInterestsOn && onSearchPage()
+    ? MPLENS_SEARCH.searchWords(location.href) : []);
+  const titleMatchesSearch = (title) => MPLENS_SEARCH.titleMatches(title, searchRule());
+  // a new title match: listings decided against fewer of them are checked
+  // again (their verdict stays on screen meanwhile; photos are cached)
+  let searchRecheckTimer = null;
+  function scheduleSearchRecheck() {
+    clearTimeout(searchRecheckTimer);
+    searchRecheckTimer = setTimeout(() => {
+      const ids = [];
+      for (const [id, v] of imgVerdicts) {
+        if (v.state !== "done" || titleMatchesSearch(v.title)) continue;
+        if (v.res.likeness === undefined || v.res.likeness < LIKE_MIN) { v.stale = true; ids.push(id); }
+      }
+      if (ids.length) reprocessIds(ids);
+    }, SEARCH_RECHECK_MS);
+  }
+
+  // moving between a feed and a search, or to another search, without a
+  // reload: check the photos again under the other rule (their pictures are
+  // cached, so it's quick)
+  const imageRuleKey = () => `${interestsApply()}|${searchRule().join(" ")}`;
+  let ruleKeyHere = null;
+  function syncImageRulesForPage() {
+    const now = imageRuleKey();
+    if (ruleKeyHere === null) { ruleKeyHere = now; return; }
+    if (now === ruleKeyHere) return;
+    ruleKeyHere = now;
     if (!settings.imageFilter) return;
     imgVerdicts.clear();
+    searchSeeds.clear();
     fullPass();
   }
 
@@ -1130,7 +1186,8 @@
     "geocode-miss": "unknown place", "sponsored": "ad", "ad": "ad",
     "image-match": "photo match", "image-similar": "like one you dismissed",
     "repeat": "repeat of a listing above",
-    "not-interest": "not one of your interests"
+    "not-interest": "not one of your interests",
+    "not-like-search": "not like your search"
   };
   function reasonLabel(reason) {
     const [base, cat] = (reason || "").split(":");
@@ -2146,7 +2203,7 @@
   function onMutations(mutations) {
     if (location.href !== lastHref) {             // FB SPA navigation
       lastHref = location.href;
-      if (ready) { reconcileUrl(); syncInterestsForPage(); }
+      if (ready) { reconcileUrl(); syncImageRulesForPage(); }
     }
     if (!ready) return;
 
@@ -2331,7 +2388,7 @@
       return;
     }
     ready = true;
-    interestsAppliedHere = interestsApply();
+    ruleKeyHere = imageRuleKey();
     syncDebug();
     warmModel();
     fetchLearned();

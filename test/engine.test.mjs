@@ -43,7 +43,7 @@ const ask = (b, s, msg) => b.ev(`new Promise((r) => chrome.runtime.sendMessage($
 
 async function cards(b, sessionId) {
   return b.ev(`[...document.querySelectorAll('a[href*="/marketplace/item/"]')].map((a) => ({
-    photo: a.querySelectorAll("div")[1].textContent, state: a.dataset.mplens || "", why: a.dataset.mplensWhy || "" }))`, sessionId);
+    photo: (a.querySelector("img") ? a.querySelector("img").src.split("/").pop() : "").replace(".jpg", ""), state: a.dataset.mplens || "", why: a.dataset.mplensWhy || "" }))`, sessionId);
 }
 
 // 1. allowed to load Facebook's photos: filters with no server at all
@@ -144,26 +144,55 @@ async function cards(b, sessionId) {
     check(hiddenOf("sofa") + hiddenOf("house") >= 5, "typed interests: sofas and houses hidden (5+ of 6)");
     await b.ev(`chrome.storage.sync.remove("imageInterests")`, pop.sessionId);
 
-    // a search: "only my interests" doesn't apply there (the search says what
-    // you want), the categories still do; back on the feed without a reload,
-    // interests apply again
-    const settle = async () => {
+    // a search: "only my interests" becomes "only what I searched for":
+    // listings whose title has the search words, and listings whose photo
+    // looks like one of those (0.7+); the categories still apply. With no
+    // title match on the page, everything is shown. Back on the feed without
+    // a reload, interests apply again.
+    const settle = async (pred = () => true) => {
       let c;
       for (let i = 0; i < 60; i++) {
         await sleep(1000);
         c = await cards(b, page.sessionId).catch(() => []);
-        if (c.length && c.every((x) => x.state && x.state !== "pending")) return c;
+        if (c.length && c.every((x) => x.state && x.state !== "pending") && pred(c)) return c;
       }
       return c;
     };
+    const nav = async (url) => { await b.send("Page.navigate", { url }, page.sessionId); await sleep(500); return settle(); };
     const tally = (c, kind, re) => c.filter((x) => x.photo.startsWith(kind) && re.test(x.state + " " + x.why)).length;
-    await b.send("Page.navigate", { url: server.url("engine-cards") + "?query=sofa" }, page.sessionId);
-    let sc = await settle();
+    const show = (c) => c.map((x) => `${x.photo}:${x.state}${x.why ? "/" + x.why : ""}`).join(" ");
+    // a. no title matches on the page: everything shown, categories still apply
+    let sc = await nav(server.url("engine-cards") + "?query=zzzz");
     check(tally(sc, "sofa", /^show/) === 3 && tally(sc, "house", /^show/) === 3,
-          `search: sofas and houses shown though not interests (${tally(sc, "sofa", /^show/)}/3, ${tally(sc, "house", /^show/)}/3)`);
+          `search without title matches: sofas and houses shown (${tally(sc, "sofa", /^show/)}/3, ${tally(sc, "house", /^show/)}/3)`);
     check(tally(sc, "dog", /animals/) >= 2, `search: dogs still hidden by the animals category (${tally(sc, "dog", /animals/)} of 3)`);
+    // b. title matches and look-alikes
+    sc = await nav(server.url("search-cards") + "?query=toyota%20tacoma");
+    console.log(`     ${show(sc)}`);
+    check(tally(sc, "pickup-00", /^show/) + tally(sc, "pickup-08", /^show/) === 2, "search: title matches shown");
+    check(tally(sc, "pickup", /^show/) >= 4, `search: look-alike pickups shown (${tally(sc, "pickup", /^show/) - 2} of the 3 untitled)`);
+    const unrelated = (c) => tally(c, "sofa", /not-like-search/) + tally(c, "house", /not-like-search/);
+    check(unrelated(sc) >= 5, `search: unrelated hidden as not like your search (${unrelated(sc)} of 6)`);
+    check(tally(sc, "dog", /animals/) === 1, "search: a title match in a hidden category is still hidden");
+    // c. the first title match arrives later: the listings shown meanwhile are checked again
+    sc = await nav(server.url("search-cards") + "?query=ford%20ranger");
+    check(tally(sc, "sofa", /^show/) === 3, `no title match yet: sofas shown (${tally(sc, "sofa", /^show/)}/3)`);
+    await b.ev(`document.querySelector(".row").insertAdjacentHTML("beforeend", '<div class="c"><a href="/marketplace/item/3000000000000099/"><img src="https://scontent.xx.fbcdn.net/photos/pickup-05.jpg" width="200" height="200"><div>$30</div><div>Ford Ranger XLT clean</div><div>Denver, CO</div></a></div>')`, page.sessionId);
+    sc = await settle((c) => tally(c, "sofa", /not-like-search/) >= 2);
+    check(tally(sc, "sofa", /not-like-search/) >= 2, `after the first title match: sofas hidden (${tally(sc, "sofa", /not-like-search/)} of 3)`);
+    // d. another search without a reload: the old title matches don't count
+    await b.ev(`history.pushState({}, "", location.pathname + "?query=zzzz"); document.body.append(document.createElement("i"))`, page.sessionId);
+    sc = await settle((c) => tally(c, "sofa", /^show/) === 3);
+    check(tally(sc, "sofa", /^show/) === 3, `new search, no title matches: sofas shown again (${tally(sc, "sofa", /^show/)}/3)`);
+    // e. interests mode off: a search hides nothing for not being like it
+    await b.ev(`chrome.storage.sync.set({ imageInterestsOn: false })`, pop.sessionId);
+    sc = await nav(server.url("search-cards") + "?query=toyota%20tacoma");
+    check(unrelated(sc) === 0, `interests mode off: nothing hidden as not like your search (${unrelated(sc)})`);
+    await b.ev(`chrome.storage.sync.set({ imageInterestsOn: true })`, pop.sessionId);
+    // f. back on the feed
+    sc = await nav(server.url("engine-cards") + "?query=zzzz");
     await b.ev(`history.pushState({}, "", location.pathname); document.body.append(document.createElement("i"))`, page.sessionId);
-    sc = await settle();
+    sc = await settle((c) => tally(c, "sofa", /not-interest/) + tally(c, "house", /not-interest/) >= 5);
     check(tally(sc, "sofa", /not-interest/) + tally(sc, "house", /not-interest/) >= 5,
           `back on the feed: not-interests hidden again (${tally(sc, "sofa", /not-interest/) + tally(sc, "house", /not-interest/)} of 6)`);
   } catch (e) {
