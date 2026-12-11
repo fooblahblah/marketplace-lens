@@ -108,7 +108,7 @@ the features; this file is the working context.
 Headless Chrome over CDP (`test/cdp.mjs`, no dependencies), with an HTTPS mock
 of www.facebook.com and of Facebook's photo host (`test/mock-server.mjs`,
 `test/pages/*.html`). Run with node, e.g. `node test/holes.test.mjs`.
-- `search-match` (plain node), `holes`, `partial-row`, `load-marker`, `lookahead`, `load-cycles`, `idle`, `dates`, `repeats`, `launcher-drag`,
+- `search-match` (plain node), `holes`, `partial-row`, `load-marker`, `lookahead`, `load-cycles`, `idle`, `dates`, `search-sort`, `repeats`, `launcher-drag`,
   `engine-start`, `engine`, `engine-loading` (the last two need `vendor/` and
   `lab/photos/`, WebGPU flags below, and download the 372 MB model each run),
   `engine-gpu-memory` (WebGPU, `vendor/`, the model; simulates the graphics

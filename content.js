@@ -1074,6 +1074,20 @@
 
     for (const [k, v] of Object.entries(want)) {
       const cur = params.get(k);
+      if (k === "sortBy" && onSearchPage()) {
+        // a search keeps Facebook's ranking ("Suggested"), which puts what
+        // you searched for first; newest-first mixed in unrelated recent
+        // listings. Facebook carries a feed's sort into a new search, so it's
+        // taken off once per search; picked again there, it stays.
+        const search = location.pathname + "?" + params.get("query");
+        if (settings.sortNewest && cur === "creation_time_descend" &&
+            sessionStorage.getItem("mplens-sort-cleared") !== search) {
+          sessionStorage.setItem("mplens-sort-cleared", search);
+          params.delete(k);
+          changed = true;
+        }
+        continue;
+      }
       if (v === null) {
         if (cur === null) continue;
         // only retract sort/delivery if they're the values we set, so a manual
