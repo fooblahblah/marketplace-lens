@@ -1403,6 +1403,7 @@
     const before = shifted;                          // what's drawn now (debug: jumps)
     compactInfo = { why, groups: [], breaks: [], rowsRemoved };
     for (const [k, v] of placed) if (!k.isConnected || !v.isConnected) placed.delete(k);
+    const fullRepack = repackNext;               // everything placed afresh, in reading order
     if (repackNext) { placed.clear(); repackNext = false; }
     if (!settings.enabled || settings.hideStyle !== "compact") return;
     const rows = [...document.querySelectorAll(".mplens-row")].filter((r) => r.isConnected);
@@ -1479,7 +1480,11 @@
       });
       const free = slots.filter((s) => !taken.has(s.el));
       const ahead = free.filter((s) => s.y + s.h > top), behind = free.filter((s) => s.y + s.h <= top);
-      const order = ahead.concat(behind);
+      // New cards fill slots on screen and below before the ones above it
+      // (scrolled-past gaps are closed by the cards above). A full re-layout
+      // fills them all strictly in reading order: with the "ahead first" order
+      // while scrolled down, the last listings went into the top slots.
+      const order = fullRepack ? free : ahead.concat(behind);
       let next = 0;
       const nextFree = () => {
         while (next < order.length && taken.has(order[next].el)) next++;
@@ -1629,8 +1634,27 @@
     if (!ready) return;
     layoutHealth.wakes.push({ t: now(), why });
     if (layoutHealth.wakes.length > 10) layoutHealth.wakes.shift();
+    // the scroll position stays, but a full re-layout can move what's on
+    // screen: scroll by how far the listings in view moved (the median, so a
+    // card pulled up from far below to fill a gap doesn't drag the page)
+    const seen = onScreenCells();
     requestRepack("woke up");
     compactIfDirty();
+    const moves = seen.filter(({ cell }) => cell.isConnected && isShown(cell))
+      .map(({ cell, top }) => cell.getBoundingClientRect().top - top).sort((a, b) => a - b);
+    const median = moves.length ? moves[Math.floor(moves.length / 2)] : 0;
+    if (Math.abs(median) >= 1) scrollBy(0, median);
+  }
+  // the shown listings you can see, and where they are on screen
+  function onScreenCells() {
+    const out = [];
+    for (const a of document.querySelectorAll(ITEM_SEL + '[data-mplens="show"]')) {
+      const c = cellFor(a);
+      if (c.fallback) continue;
+      const r = c.cell.getBoundingClientRect();
+      if (r.bottom > 0 && r.top < innerHeight && r.height > 0) out.push({ cell: c.cell, top: r.top });
+    }
+    return out;
   }
   setInterval(() => {
     const t = Date.now(), late = t - wakeClock - 30000;

@@ -63,7 +63,12 @@ the features; this file is the working context.
   differs) and measures it as it is, else passes leave gaps that never fill
   (`test/layout-heal.test.mjs`; seen after a laptop suspend, Dec 13 2026). A
   wake-up (30 s timer back minutes late, or Chrome's "resume") does a full
-  re-layout. The debug report's `layout` counts stale shifts and wake-ups.
+  re-layout, then scrolls by the median move of the cards that were in view
+  (one card pulled up from far below mustn't drag the page). A full
+  re-layout fills slots strictly in reading order; the incremental "on
+  screen and below first" order, used for a full one while scrolled down,
+  put the last listings in the top row. The debug report's `layout` counts
+  stale shifts and wake-ups.
 - Listing dates: Facebook's data has `creation_time` (Unix s) on every listing
   (cards don't show it). `page-hooks.js` reads it from the page's embedded JSON
   `<script>`s (watched only until 5 s after load) and from GraphQL answers
