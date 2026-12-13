@@ -1308,8 +1308,28 @@
 
   const shiftValue = (s) => s && (s.dx || s.dy) ? `${s.dx}px ${s.dy}px` : "";
   // where an element sits with nothing of ours applied (page coordinates)
+  // Is what we remember drawing still what's on the element? If something
+  // else (Facebook re-drawing a card) reset its style, measuring around a
+  // shift that isn't there puts every slot in the wrong place: gaps that the
+  // gradual passes never fill. Reading inline styles costs no layout.
+  const layoutHealth = { staleShifts: 0, staleFillers: 0, wakes: [] };
+  function stillDrawn(el, s) {
+    const [tx = 0, ty = 0] = (el.style.getPropertyValue("translate") || "0 0").split(" ").map(parseFloat);
+    if (tx !== s.dx || ty !== s.dy) return false;
+    const scaled = s.sx !== 1 || s.sy !== 1;
+    const sc = el.style.getPropertyValue("scale");
+    if (!scaled) return !sc;
+    const [a, b = a] = (sc || "").split(" ").map(parseFloat);
+    return Math.abs(a - s.sx) < 1e-3 && Math.abs(b - s.sy) < 1e-3;
+  }
   function naturalBox(el, sx, sy) {
-    const r = el.getBoundingClientRect(), s = shifted.get(el);
+    const r = el.getBoundingClientRect();
+    let s = shifted.get(el);
+    if (s && !stillDrawn(el, s)) {          // forget it: measure it as it is
+      shifted.delete(el);
+      layoutHealth.staleShifts++;
+      s = null;
+    }
     if (!s) return { x: r.left + sx, y: r.top + sy, w: r.width, h: r.height };
     // translate, then scale from the top left corner (transform-origin 0 0)
     return { x: r.left - s.dx + sx, y: r.top - s.dy + sy, w: r.width / s.sx, h: r.height / s.sy };
@@ -1345,7 +1365,8 @@
       fillers.delete(el);
     }
     for (const [el, live] of wantFillers) {
-      if (fillers.get(el) === live) continue;
+      if (fillers.get(el) === live && el.classList.contains("mplens-filler")) continue;
+      if (fillers.has(el) && !el.classList.contains("mplens-filler")) { fillers.delete(el); layoutHealth.staleFillers++; }
       if (!fillers.has(el)) el.classList.add("mplens-filler");
       el.classList.toggle("mplens-filler-live", live);
       fillers.set(el, live);
@@ -1597,6 +1618,26 @@
     scrollTimer = setTimeout(() => { markDirty("scroll"); compactIfDirty(); }, 150);
   }, { passive: true });
   window.addEventListener("resize", () => { requestRepack("window resized"); compactIfDirty(); });
+  // After the laptop slept, the gradual passes had left gaps in the feed
+  // that only a full re-layout fixed (it happened to come from a settings
+  // change). So a wake-up gets one: noticed by this 30 s timer coming back
+  // minutes late (a sleeping computer runs no timers; Chrome's throttling of
+  // background tabs delays them a minute at most), or by Chrome resuming a
+  // frozen tab. Cards on screen may shift once, as you come back.
+  let wakeClock = Date.now();
+  function wokeUp(why) {
+    if (!ready) return;
+    layoutHealth.wakes.push({ t: now(), why });
+    if (layoutHealth.wakes.length > 10) layoutHealth.wakes.shift();
+    requestRepack("woke up");
+    compactIfDirty();
+  }
+  setInterval(() => {
+    const t = Date.now(), late = t - wakeClock - 30000;
+    wakeClock = t;
+    if (late > 3 * 60 * 1000) wokeUp(`slept ~${Math.round(late / 60000)} min`);
+  }, 30000);
+  document.addEventListener("resume", () => wokeUp("tab resumed"));
 
   function ensureCover(cell, reason) {
     let tile = cell.querySelector(":scope > .mplens-cover");
@@ -2143,7 +2184,7 @@
                      feed: probe && { cycles: withOurWork(probe.cycles || []), sentinel: probe.sentinel,
                                       batches: probe.batches.slice(-25), net: probe.net.slice(-40),
                                       markerFires: probe.recentFires.slice(-30).map((f) => ({ t: f.t, sy: f.sy, tag: f.target && f.target.tag, h: f.target && f.target.h })) },
-                     layout: compactInfo && { why: compactInfo.why, groups: compactInfo.groups.length },
+                     layout: compactInfo && { why: compactInfo.why, groups: compactInfo.groups.length, ...layoutHealth },
                      idle: idleReport(probe) });
     }
   });

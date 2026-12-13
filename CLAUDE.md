@@ -58,6 +58,12 @@ the features; this file is the working context.
   own idle work was 0 ms, yet 7-11 W vs 5-6 W). Compositor animations like
   these don't show up as main-thread time; the report's `idle.animationsRunning`
   shows where each runs.
+  The layout remembers what it drew (`shifted`) instead of re-measuring; if
+  something else resets a card's style, `naturalBox` notices (inline style
+  differs) and measures it as it is, else passes leave gaps that never fill
+  (`test/layout-heal.test.mjs`; seen after a laptop suspend, Dec 13 2026). A
+  wake-up (30 s timer back minutes late, or Chrome's "resume") does a full
+  re-layout. The debug report's `layout` counts stale shifts and wake-ups.
 - Listing dates: Facebook's data has `creation_time` (Unix s) on every listing
   (cards don't show it). `page-hooks.js` reads it from the page's embedded JSON
   `<script>`s (watched only until 5 s after load) and from GraphQL answers
