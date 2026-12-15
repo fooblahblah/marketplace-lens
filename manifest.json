@@ -36,13 +36,13 @@
   },
   "content_scripts": [
     {
-      "matches": ["*://*.facebook.com/marketplace/*"],
+      "matches": ["*://*.facebook.com/marketplace", "*://*.facebook.com/marketplace?*", "*://*.facebook.com/marketplace/*"],
       "js": ["page-hooks.js"],
       "run_at": "document_start",
       "world": "MAIN"
     },
     {
-      "matches": ["*://*.facebook.com/marketplace/*"],
+      "matches": ["*://*.facebook.com/marketplace", "*://*.facebook.com/marketplace?*", "*://*.facebook.com/marketplace/*"],
       "js": ["image-categories.js", "search-match.js", "content.js"],
       "css": ["content.css"],
       "run_at": "document_start"

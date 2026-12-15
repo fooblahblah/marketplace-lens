@@ -425,7 +425,12 @@
   // Facebook changes pages without reloading, so this script keeps running
   // after you leave Marketplace: the badge and its panels are hidden there
   function syncAway() {
-    root.classList.toggle("mplens-away", !location.pathname.startsWith("/marketplace/"));
+    root.classList.toggle("mplens-away", !onMarketplace());
+  }
+  // Facebook's top-bar button leads to /marketplace?ref=app_tab (no slash)
+  function onMarketplace() {
+    const p = location.pathname;
+    return p === "/marketplace" || p.startsWith("/marketplace/");
   }
 
   function syncRootClasses() {
@@ -1036,7 +1041,7 @@
   // nothing or don't belong.
   function canApplyParams() {
     const p = location.pathname;
-    if (!p.startsWith("/marketplace/")) return false;
+    if (!onMarketplace()) return false;
     const blocked = ["/item/", "/you", "/selling", "/notifications",
                      "/messages", "/inbox", "/saved", "/create"];
     return !blocked.some((b) => p.includes(b));

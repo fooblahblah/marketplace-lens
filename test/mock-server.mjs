@@ -39,7 +39,9 @@ export function startMockServer(port = 8765, { photosDir } = {}) {
         });
         return;
       }
-      const name = path.split("/").filter(Boolean).pop();
+      // /marketplace (no slash, where Facebook's top-bar button leads) serves ?page=<name>
+      const name = path === "/marketplace" ? new URL(req.url, "https://x").searchParams.get("page")
+                                           : path.split("/").filter(Boolean).pop();
       const file = join(pages, name + ".html");
       if (!name || !existsSync(file)) { res.writeHead(404); res.end(); return; }
       res.writeHead(200, { "Content-Type": "text/html" });
