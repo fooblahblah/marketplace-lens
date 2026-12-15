@@ -422,7 +422,14 @@
     fullPass(true);
   }
 
+  // Facebook changes pages without reloading, so this script keeps running
+  // after you leave Marketplace: the badge and its panels are hidden there
+  function syncAway() {
+    root.classList.toggle("mplens-away", !location.pathname.startsWith("/marketplace/"));
+  }
+
   function syncRootClasses() {
+    syncAway();
     root.classList.toggle("mplens-gate", !!settings.enabled);
     root.classList.toggle("mplens-dismiss-on", !!(settings.enabled && settings.showDismiss));
     const dates = !!(settings.enabled && settings.showDates);
@@ -2299,6 +2306,7 @@
   function onMutations(mutations) {
     if (location.href !== lastHref) {             // FB SPA navigation
       lastHref = location.href;
+      syncAway();
       if (ready) { reconcileUrl(); syncImageRulesForPage(); }
     }
     if (!ready) return;

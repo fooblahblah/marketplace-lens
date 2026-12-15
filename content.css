@@ -156,6 +156,12 @@ html:not(.mplens-dates-on) .mplens-age { display: none !important; }
   float: none !important;
 }
 
+/* off Marketplace (Facebook changes pages without reloading): no badge,
+ * panels or toast */
+html.mplens-away :is(#mplens-launcher, #mplens-panel, #mplens-hidden-panel, #mplens-toast) {
+  display: none !important;
+}
+
 /* launcher pill — entry point + live status, top-right under FB's nav */
 #mplens-launcher {
   position: fixed;
