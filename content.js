@@ -667,13 +667,6 @@
     if (settings.keywordsInclude.length &&
         !settings.keywordsInclude.some((k) => d.text.includes(k))) return hide(true, "keyword-include");
 
-    // on a search (with "show only my interests" on): only listings whose
-    // title has the search words. A photo can't tell one brand or model of
-    // a thing from another (as look-alikes, a "husqvarna 250" search let
-    // KTMs, Shercos and other Husqvarnas through), and descriptions are where
-    // sellers stuff popular names; the title is what the listing says it is.
-    if (searchRule().length && !titleMatchesSearch(d.title)) return hide(false, "not-search-match");
-
     if (d.price !== null) {
       if (settings.priceMin != null && d.price < settings.priceMin) return hide(true, "price");
       if (settings.priceMax != null && d.price > settings.priceMax) return hide(true, "price");
@@ -799,25 +792,6 @@
   // how long cards wait for their photo's verdict (Copy debug report, popup)
   const imgTiming = { queued: new Map(), waits: [], responses: [] };
 
-  // on a search: its words, and each listing's title match and decision
-  function searchReport() {
-    const words = searchRule();
-    if (!words.length) return null;
-    // this page's listings (not ones remembered from the page before), in
-    // page order, with what was decided and why
-    const cards = [], seen = new Set();
-    for (const a of document.querySelectorAll(ITEM_SEL)) {
-      const id = listingId(a);
-      if (!id || seen.has(id) || cards.length >= 250) continue;
-      seen.add(id);
-      const v = imgVerdicts.get(id);
-      const title = (v && v.title) || (a.__mplens && a.__mplens.title) || "";
-      cards.push({ title: title.slice(0, 40), match: titleMatchesSearch(title),
-                   state: (a.dataset.mplens || "?") + (a.dataset.mplensWhy ? " " + a.dataset.mplensWhy : "") });
-    }
-    return { words, sort: new URL(location.href).searchParams.get("sortBy"), cards };
-  }
-
   function imageTimingReport() {
     const pct = (xs, p) => (xs.length ? xs.slice().sort((a, b) => a - b)[Math.floor((xs.length - 1) * p)] : null);
     const waits = imgTiming.waits.map((w) => w.ms);
@@ -836,8 +810,7 @@
                shownOnScreen: cards.filter((a) => a.dataset.mplens === "show" && onScreen(a)).length },
       waitMs: { decided: waits.length, p50: pct(waits, 0.5), p90: pct(waits, 0.9), max: pct(waits, 1) },
       recentWaits: imgTiming.waits.slice(-40),
-      responses: imgTiming.responses.slice(-50),
-      search: searchReport()
+      responses: imgTiming.responses.slice(-50)
     };
   }
 
@@ -955,19 +928,18 @@
     return interestsApply() ? (settings.imageInterests || []) : [];
   }
 
-  // On a search, "show only my interests" becomes "show only what I searched
-  // for": listings whose title has the search words (evaluate(), before any
-  // photo is checked). Until 1.2.7, listings whose photo looked like a title
-  // match's were shown too; that let other brands and models through.
+  // On a search there's no search rule of its own: Facebook's results are
+  // shown in the sort you picked, with your other filters. A rule that kept
+  // only listings named like the search (Dec 2026: plus, from 1.2.5, photo
+  // look-alikes) let other brands through as look-alikes, found next to
+  // nothing sorted newest first, and kept loading hundreds of listings when
+  // matches ran out; Facebook's "Suggested" order did better on its own.
   let ruleGen = 0;                          // bumped when verdicts are cleared: older answers are dropped
-  const searchRule = () => (settings.imageFilter && settings.imageInterestsOn && onSearchPage()
-    ? MPLENS_SEARCH.searchWords(location.href) : []);
-  const titleMatchesSearch = (title) => MPLENS_SEARCH.titleMatches(title, searchRule());
 
   // moving between a feed and a search, or to another search, without a
   // reload: check the photos again under the other rule (their pictures are
   // cached, so it's quick)
-  const imageRuleKey = () => `${interestsApply()}|${searchRule().join(" ")}`;
+  const imageRuleKey = () => String(interestsApply());
   let ruleKeyHere = null;
   function syncImageRulesForPage() {
     const now = imageRuleKey();
@@ -1186,8 +1158,7 @@
     "geocode-miss": "unknown place", "sponsored": "ad", "ad": "ad",
     "image-match": "photo match", "image-similar": "like one you dismissed",
     "repeat": "repeat of a listing above",
-    "not-interest": "not one of your interests",
-    "not-search-match": "title doesn't match your search"
+    "not-interest": "not one of your interests"
   };
   function reasonLabel(reason) {
     const [base, cat] = (reason || "").split(":");

@@ -1,11 +1,14 @@
 # Search look-alikes Implementation Plan
 
-> **Superseded (Dec 18 2026):** the look-alike step was removed. On a
-> "husqvarna 250" search, every KTM, Gas Gas, Sherco and Husqvarna 125/300
-> scored 0.81-0.90 against the title matches' photos and was shown: a photo
-> can't tell one brand or model from another. A search now shows only
-> listings whose title has its words (numbers whole, also inside model
-> names: "250" in "TE250i", not "2500"). See CLAUDE.md.
+> **Superseded (Dec 18 2026): the search rule was removed.** First the
+> look-alike step: on a "husqvarna 250" search, every KTM, Gas Gas, Sherco
+> and Husqvarna 125/300 scored 0.81-0.90 against the title matches' photos
+> and was shown (a photo can't tell one brand or model from another). Then
+> titles only: sorted newest first it hid everything (940 hidden, none
+> shown), and on "Suggested" the matches ran out after two screens while
+> the feed kept loading. Facebook's "Suggested" order alone did nearly as
+> well, so a search now shows Facebook's results with the other filters.
+> See CLAUDE.md.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 

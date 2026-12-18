@@ -149,10 +149,9 @@ async function cards(b, sessionId) {
     check(hiddenOf("sofa") + hiddenOf("house") >= 5, "typed interests: sofas and houses hidden (5+ of 6)");
     await b.ev(`chrome.storage.sync.set({ imageInterests: ${JSON.stringify(SETTINGS.imageInterests)} })`, pop.sessionId);
 
-    // a search: "only my interests" becomes "only what I searched for":
-    // listings whose title has the search words (no photo look-alikes: they
-    // let other brands and models through); the categories still apply.
-    // Back on the feed without a reload, interests apply again.
+    // a search: no search rule of its own (Facebook's results, in its
+    // sort), interests don't apply, the photo categories still do. Back on
+    // the feed without a reload, interests apply again.
     const settle = async (pred = () => true) => {
       let c;
       for (let i = 0; i < 60; i++) {
@@ -164,46 +163,10 @@ async function cards(b, sessionId) {
     };
     const nav = async (url) => { await b.send("Page.navigate", { url }, page.sessionId); await sleep(500); return settle(); };
     const tally = (c, kind, re) => c.filter((x) => x.photo.startsWith(kind) && re.test(x.state + " " + x.why)).length;
-    const show = (c) => c.map((x) => `${x.photo}:${x.state}${x.why ? "/" + x.why : ""}`).join(" ");
-    const NOT = /not-search-match/;
-    // a. nothing on the page has the words in its title: nothing shown
     let sc = await nav(server.url("engine-cards") + "?query=zzzz");
-    check(sc.every((x) => NOT.test(x.why)), `search with no title matches: all hidden as not matching (${show(sc.slice(0, 4))}…)`);
-    // b. title matches shown; untitled look-alikes and the rest hidden
-    sc = await nav(server.url("search-cards") + "?query=toyota%20tacoma");
-    console.log(`     ${show(sc)}`);
-    check(tally(sc, "pickup-00", /^show/) + tally(sc, "pickup-08", /^show/) === 2, "search: title matches shown");
-    check(tally(sc, "pickup", NOT) === 3, `search: untitled pickups hidden (${tally(sc, "pickup", NOT)} of 3)`);
-    const unrelated = (c) => tally(c, "sofa", NOT) + tally(c, "house", NOT);
-    check(unrelated(sc) === 6, `search: unrelated hidden as not matching (${unrelated(sc)} of 6)`);
-    check(tally(sc, "dog", /animals/) === 1, "search: a title match in a hidden category is still hidden");
-    // c. a title match arriving later is shown; the rest stay hidden
-    sc = await nav(server.url("search-cards") + "?query=ford%20ranger");
-    check(sc.every((x) => !x.state.startsWith("show")), "no title match yet: nothing shown");
-    await b.ev(`document.querySelector(".row").insertAdjacentHTML("beforeend", '<div class="c"><a href="/marketplace/item/3000000000000099/"><img src="https://scontent.xx.fbcdn.net/photos/pickup-05.jpg" width="200" height="200"><div>$30</div><div>Ford Ranger XLT clean</div><div>Denver, CO</div></a></div>')`, page.sessionId);
-    sc = await settle((c) => tally(c, "pickup-05", /^show/) === 1);
-    check(tally(sc, "pickup-05", /^show/) === 1 && unrelated(sc) === 6, `the Ford Ranger that arrived is shown, the rest still hidden (${show(sc.filter((x) => x.photo === "pickup-05"))})`);
-    // d. another search without a reload: the rule follows it
-    await b.ev(`history.pushState({}, "", location.pathname + "?query=toyota%20tacoma"); document.body.append(document.createElement("i"))`, page.sessionId);
-    sc = await settle((c) => tally(c, "pickup-00", /^show/) === 1);
-    check(tally(sc, "pickup-00", /^show/) === 1 && tally(sc, "pickup-05", NOT) === 1,
-          `another search without a reload: its title matches shown, the Ranger hidden (${show(sc.filter((x) => /pickup-0[05]/.test(x.photo)))})`);
-    // e0. the first screen: nothing unrelated is ever shown, not even briefly
-    await b.send("Page.navigate", { url: server.url("search-slow-seed") + "?query=toyota%20tacoma" }, page.sessionId);
-    const flashed = new Set();
-    for (let i = 0; i < 10; i++) {
-      await sleep(250);
-      for (const x of await cards(b, page.sessionId).catch(() => [])) {
-        if (/^(sofa|house)/.test(x.photo) && x.state.startsWith("show")) flashed.add(x.photo);
-      }
-    }
-    sc = await settle();
-    check(flashed.size === 0, `first screen: no unrelated listing shown, even briefly (${[...flashed].join(", ") || "none"})`);
-    // e. interests mode off: a search hides nothing for its titles
-    await b.ev(`chrome.storage.sync.set({ imageInterestsOn: false })`, pop.sessionId);
-    sc = await nav(server.url("search-cards") + "?query=toyota%20tacoma");
-    check(unrelated(sc) === 0, `interests mode off: nothing hidden for its title (${unrelated(sc)})`);
-    await b.ev(`chrome.storage.sync.set({ imageInterestsOn: true })`, pop.sessionId);
+    check(tally(sc, "sofa", /^show/) === 3 && tally(sc, "house", /^show/) === 3,
+          `search: sofas and houses shown, though not interests nor named like it (${tally(sc, "sofa", /^show/)}/3, ${tally(sc, "house", /^show/)}/3)`);
+    check(tally(sc, "dog", /animals/) >= 2, `search: dogs still hidden by the animals category (${tally(sc, "dog", /animals/)} of 3)`);
     // f. back on the feed
     sc = await nav(server.url("engine-cards") + "?query=zzzz");
     await b.ev(`history.pushState({}, "", location.pathname); document.body.append(document.createElement("i"))`, page.sessionId);

@@ -16,20 +16,19 @@ the features; this file is the working context.
   category felt futile; treat interests mode as the main experience. Interests
   mode doesn't apply on search results (`?query=` or `/search/`): a "land
   cruiser" search showed mostly bikes, because Land Cruisers lost to the
-  everyday subject "an suv or jeep". There the search takes its place
-  (`search-match.js`, `evaluate()` in `content.js`): only listings whose
-  title has the search words (numbers match whole: "250" in "TE250i", not
-  "2500"); the rest are hidden as "title doesn't match your search", before
-  any photo is checked. Every other filter still applies there. Photos can't
-  do it: scoring against the search text fails ("stark varg" and "talaria"
-  score ~0 against every photo, "land cruiser" barely separates Land Cruisers
-  from Jeeps), and photo-to-photo look-alikes (1.2.5–1.2.7: shown if 0.7+
-  like a title match's photo) let other brands and models through: on a
-  "husqvarna 250" search every KTM, Gas Gas, Sherco and Husqvarna 125/300
-  scored 0.81–0.90 (Dec 18 2026). Descriptions aren't in the feed data, and
-  are where sellers stuff popular names (likely why Facebook mixes Harleys
-  into that search, sorted newest first). The engine still answers `like` →
-  `likeness`, unused.
+  everyday subject "an suv or jeep". A search has no rule of its own:
+  Facebook's results in the sort picked, with the other filters. Tried and
+  removed (Dec 2026): showing only title matches plus photo look-alikes
+  (1.2.5–1.2.7; look-alikes let other brands through: on "husqvarna 250"
+  every KTM, Gas Gas, Sherco and Husqvarna 125/300 scored 0.81–0.90 against
+  the title matches' photos), then titles only (sorted newest first,
+  Facebook's results barely contain the item: 940 hidden, none shown; on
+  "Suggested" the matches run out after two screens and the look-ahead kept
+  loading hundreds). Facebook's "Suggested" order alone was nearly as good.
+  Photos can't tell brands or models apart, scoring against the search text
+  fails ("stark varg" ~0 against every photo), and descriptions aren't in the
+  feed data (and are where sellers stuff popular names). The engine still
+  answers `like` → `likeness`, unused; `search-match.js` is in git history.
 - Chrome loads the extension **unpacked from the clone**. Switching branches
   in that folder changes what Chrome runs (an extension reload then silently
   drops features). Do branch work in a separate git worktree and only update
