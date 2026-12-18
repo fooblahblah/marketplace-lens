@@ -1,5 +1,12 @@
 # Search look-alikes Implementation Plan
 
+> **Superseded (Dec 18 2026):** the look-alike step was removed. On a
+> "husqvarna 250" search, every KTM, Gas Gas, Sherco and Husqvarna 125/300
+> scored 0.81-0.90 against the title matches' photos and was shown: a photo
+> can't tell one brand or model from another. A search now shows only
+> listings whose title has its words (numbers whole, also inside model
+> names: "250" in "TE250i", not "2500"). See CLAUDE.md.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** On a Marketplace search (interests mode on), show listings whose title has the search words, plus listings whose photo looks like one of those; hide the rest as "not like your search".

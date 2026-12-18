@@ -34,6 +34,19 @@ M("Template set", "plate", false);                      // not inside a word
 M("Café racer", "cafe", true);                          // accents folded
 M("Talaria xxx/x3", "x3", true);
 M("", "varg", false);
+// numbers: whole numbers, also inside model names (Dec 18 2026, "husqvarna 250")
+M("2023 Husqvarna 250", "husqvarna 250", true);
+M("2022 TE250i Husqvarna", "husqvarna 250", true);      // inside a model name
+M("Husqvarna FE 250", "husqvarna 250", true);
+M("2024 Husqvarna fe", "husqvarna 250", false);         // no 250
+M("2023 Husqvarna 300 TE Heritage", "husqvarna 250", false);
+M("2023 Gas Gas mc250", "husqvarna 250", false);        // not a Husqvarna
+M("2005 Harley-Davidson roadking", "husqvarna 250", false);
+M("2019 Ram 2500 Laramie", "ram 250", false);           // 250 isn't 2500
+M("2006 KTM sx250", "ktm 250", true);
+M("Yamaha yz250f", "yz250", true);                      // letters and number as one word
+M("Honda CRF 250R", "crf250", true);                    // written apart in the title
+M("1995 Harley-Davidson sportster883", "883", true);
 check(S.titleMatches("anything", []) === false, "no words: no match");
 
 console.log(failures ? `${failures} FAILED` : "all passed");

@@ -1,5 +1,12 @@
 # On a search, show what you searched for and things that look like it
 
+> **Superseded (Dec 18 2026):** the look-alike step was removed. On a
+> "husqvarna 250" search, every KTM, Gas Gas, Sherco and Husqvarna 125/300
+> scored 0.81-0.90 against the title matches' photos and was shown: a photo
+> can't tell one brand or model from another. A search now shows only
+> listings whose title has its words (numbers whole, also inside model
+> names: "250" in "TE250i", not "2500"). See CLAUDE.md.
+
 ## Why
 1.2.2 turned "show only my interests" off on search pages. With it on, a
 "land cruiser" search had hidden the Land Cruisers: they lost to the everyday

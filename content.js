@@ -376,7 +376,7 @@
       }
       if (changes.imagePrompts || changes.imageCategories || changes.imageFilter ||
           changes.imageLearn || changes.imageLearnedOff ||
-          changes.imageInterestsOn || changes.imageInterests) { imgVerdicts.clear(); searchSeeds.clear(); ruleGen++; }
+          changes.imageInterestsOn || changes.imageInterests) { imgVerdicts.clear(); ruleGen++; }
       if (changes.imageInterestsOn || changes.imageInterests) fetchLearned();
       if (changes.imageInterestsOn || changes.imageFilter) ruleKeyHere = imageRuleKey();
       if (changes.imageFilter) { setImgProblem(null); imgDownUntil = 0; fetchLearned(); }
@@ -419,6 +419,7 @@
     syncRootClasses();
     reconcileUrl();
     fullPass(true);
+    scheduleBadge();                          // the pill shows on/off and the count
   }
 
   // Facebook changes pages without reloading, so this script keeps running
@@ -666,6 +667,13 @@
     if (settings.keywordsInclude.length &&
         !settings.keywordsInclude.some((k) => d.text.includes(k))) return hide(true, "keyword-include");
 
+    // on a search (with "show only my interests" on): only listings whose
+    // title has the search words. A photo can't tell one brand or model of
+    // a thing from another (as look-alikes, a "husqvarna 250" search let
+    // KTMs, Shercos and other Husqvarnas through), and descriptions are where
+    // sellers stuff popular names; the title is what the listing says it is.
+    if (searchRule().length && !titleMatchesSearch(d.title)) return hide(false, "not-search-match");
+
     if (d.price !== null) {
       if (settings.priceMin != null && d.price < settings.priceMin) return hide(true, "price");
       if (settings.priceMax != null && d.price > settings.priceMax) return hide(true, "price");
@@ -785,20 +793,13 @@
     if (interestsApply() && res.interestShare != null && res.interestShare < settings.imageThreshold) {
       return { hide: true, reason: "not-interest" };
     }
-    // on a search: not named like it, and its photo isn't like one that is.
-    // No likeness: asked before any title match was known; it waits while a
-    // title match is on its way or known (the recheck asks again), else shown.
-    if (searchRule().length && !titleMatchesSearch(title)) {
-      if (res.likeness === undefined) return searchSeeds.size || titleMatchPending() ? PENDING : SHOW;
-      if (res.likeness < LIKE_MIN) return { hide: true, reason: "not-like-search" };
-    }
     return SHOW;
   }
 
   // how long cards wait for their photo's verdict (Copy debug report, popup)
   const imgTiming = { queued: new Map(), waits: [], responses: [] };
 
-  // on a search: its words, the title matches, each listing's likeness (to tune LIKE_MIN)
+  // on a search: its words, and each listing's title match and decision
   function searchReport() {
     const words = searchRule();
     if (!words.length) return null;
@@ -812,10 +813,9 @@
       const v = imgVerdicts.get(id);
       const title = (v && v.title) || (a.__mplens && a.__mplens.title) || "";
       cards.push({ title: title.slice(0, 40), match: titleMatchesSearch(title),
-                   likeness: v && v.state === "done" ? v.res.likeness : undefined,
                    state: (a.dataset.mplens || "?") + (a.dataset.mplensWhy ? " " + a.dataset.mplensWhy : "") });
     }
-    return { words, likeMin: LIKE_MIN, seeds: searchSeeds.size, sort: new URL(location.href).searchParams.get("sortBy"), cards };
+    return { words, sort: new URL(location.href).searchParams.get("sortBy"), cards };
   }
 
   function imageTimingReport() {
@@ -857,17 +857,12 @@
 
   function sendImages(items) {
     let settled = false;
-    // a search's title matches so far, and those in this batch
     const gen = ruleGen;
-    const matches = searchRule().length ? items.filter((it) => titleMatchesSearch(it.title)).map((it) => it.id) : [];
-    const like = searchRule().length ? [...new Set([...searchSeeds, ...matches])] : [];
-    for (const id of matches) searchInFlight.add(id);
     const sentAt = now();
     const finish = (results, problem) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      for (const id of matches) searchInFlight.delete(id);
       // asked under another rule (another search, the feed, other settings):
       // the cards were sent again under the new one; this answer counts for nothing
       if (gen !== ruleGen) return;
@@ -904,29 +899,23 @@
       }
       setImgProblem(results ? null : problem || { code: "error", message: "the image filter didn't answer" });
       const byId = new Map((results || []).map((r) => [r.id, r]));
-      let seedsGrew = false;
       for (const it of items) {
         const r = byId.get(it.id);
         const prev = imgVerdicts.get(it.id);
         if (r && !r.error) {
           imgVerdicts.set(it.id, { state: "done", res: r, url: it.image_url, title: it.title });
-          if (like.length && titleMatchesSearch(it.title) && !searchSeeds.has(it.id)) { searchSeeds.add(it.id); seedsGrew = true; }
         } else if (!prev || prev.state !== "done") {
           // show it (never hold a card hostage); kept to check again later
           imgVerdicts.set(it.id, { state: "error", url: it.image_url, title: it.title });
         }
       }
       reprocessIds(items.map((it) => it.id));
-      // a title match answered (or failed), or listings answered without a
-      // likeness while one is known: decide the listings waiting on it
-      if (searchRule().length && (seedsGrew || matches.length ||
-          (searchSeeds.size && (results || []).some((r) => r.likeness === undefined)))) scheduleSearchRecheck();
       if (recovered) retryFailed();
     };
     const timer = setTimeout(() => finish(null, { code: "slow", message: "the image filter is too slow to answer" }), imgTimeoutMs());
     try {
       chrome.runtime.sendMessage({ type: "imageScore", items, prompts: imagePromptList().list,
-                                   interests: activeInterests(), like,
+                                   interests: activeInterests(),
                                    threshold: settings.imageThreshold }, (resp) => {
         if (chrome.runtime.lastError || !resp) finish(null, { code: "error", message: "the extension's background didn't answer" });
         else if (resp.error) finish(null, { code: resp.code, message: resp.error });
@@ -967,36 +956,13 @@
   }
 
   // On a search, "show only my interests" becomes "show only what I searched
-  // for": listings whose title has the search words, and listings whose photo
-  // looks like one of those (similarity LIKE_MIN+: measured Dec 10 2026, a
-  // Stark Varg photo is 0.71-0.85 like other e-motos, plates 0.42-0.50; the
-  // search text itself means nothing to the model for names like "stark
-  // varg"). No title match on the page yet: everything is shown.
-  const LIKE_MIN = 0.7;
-  const SEARCH_RECHECK_MS = 250;
-  const searchSeeds = new Set();            // ids of title matches with a verdict (photo known)
-  const searchInFlight = new Set();         // ids of title matches asked about, not answered yet
+  // for": listings whose title has the search words (evaluate(), before any
+  // photo is checked). Until 1.2.7, listings whose photo looked like a title
+  // match's were shown too; that let other brands and models through.
   let ruleGen = 0;                          // bumped when verdicts are cleared: older answers are dropped
-  const titleMatchPending = () => searchInFlight.size > 0 ||
-    [...imgQueue.values()].some((it) => titleMatchesSearch(it.title));
   const searchRule = () => (settings.imageFilter && settings.imageInterestsOn && onSearchPage()
     ? MPLENS_SEARCH.searchWords(location.href) : []);
   const titleMatchesSearch = (title) => MPLENS_SEARCH.titleMatches(title, searchRule());
-  // a new title match: listings decided against fewer of them are checked
-  // again (their verdict stays on screen meanwhile; photos are cached)
-  let searchRecheckTimer = null;
-  function scheduleSearchRecheck() {
-    clearTimeout(searchRecheckTimer);
-    searchRecheckTimer = setTimeout(() => {
-      if (!searchRule().length) return;
-      const ids = [];
-      for (const [id, v] of imgVerdicts) {
-        if (v.state !== "done" || titleMatchesSearch(v.title)) continue;
-        if (v.res.likeness === undefined || v.res.likeness < LIKE_MIN) { v.stale = true; ids.push(id); }
-      }
-      if (ids.length) reprocessIds(ids);
-    }, SEARCH_RECHECK_MS);
-  }
 
   // moving between a feed and a search, or to another search, without a
   // reload: check the photos again under the other rule (their pictures are
@@ -1008,10 +974,8 @@
     if (ruleKeyHere === null) { ruleKeyHere = now; return; }
     if (now === ruleKeyHere) return;
     ruleKeyHere = now;
-    clearTimeout(searchRecheckTimer);
     if (!settings.imageFilter) return;
     imgVerdicts.clear();
-    searchSeeds.clear();
     ruleGen++;
     fullPass();
   }
@@ -1223,7 +1187,7 @@
     "image-match": "photo match", "image-similar": "like one you dismissed",
     "repeat": "repeat of a listing above",
     "not-interest": "not one of your interests",
-    "not-like-search": "not like your search"
+    "not-search-match": "title doesn't match your search"
   };
   function reasonLabel(reason) {
     const [base, cat] = (reason || "").split(":");
@@ -2000,7 +1964,10 @@
     launcherEl.type = "button";
     launcherEl.title = "Marketplace Lens — filters";
     launcherEl.innerHTML =
-      '<svg class="mplens-mark" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"></circle><line x1="15.5" y1="15.5" x2="21" y2="21"></line></svg><span class="mplens-count"></span>';
+      '<svg class="mplens-mark" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"></circle><line x1="15.5" y1="15.5" x2="21" y2="21"></line></svg><span class="mplens-count"></span>' +
+      // all filtering on/off from the page (the switch at the top of the
+      // settings): quick to compare with Facebook as it is
+      '<span class="mplens-onoff" role="switch" title="Turn Marketplace Lens off (Facebook as it is) or on"><span></span></span>';
     countEl = launcherEl.querySelector(".mplens-count");
 
     // settings panel reuses the exact popup UI via an extension-origin iframe,
@@ -2021,6 +1988,10 @@
       e.stopPropagation();
       const target = launcherPressed && launcherEl.contains(launcherPressed) ? launcherPressed : e.target;
       launcherPressed = null;
+      if (target.closest(".mplens-onoff")) {
+        chrome.storage.sync.set({ enabled: !settings.enabled });
+        return;
+      }
       const onCount = target.closest(".mplens-count") &&
         (hiddenCells().length > 0 || launcherEl.classList.contains("mplens-warn"));
       const [open, close] = onCount ? [hiddenPanelEl, panelEl] : [panelEl, hiddenPanelEl];
@@ -2053,6 +2024,8 @@
   function updateBadge() {
     ensureUI();
     if (!launcherEl) return;
+    launcherEl.classList.toggle("mplens-off", !settings.enabled);
+    launcherEl.querySelector(".mplens-onoff").setAttribute("aria-checked", String(!!settings.enabled));
     if (hiddenPanelEl.classList.contains("open")) renderHiddenPanel();
     const n = settings.enabled ? document.querySelectorAll(HIDDEN_SEL).length : 0;
     const working =
@@ -2073,7 +2046,8 @@
                             : "Marketplace Lens — filters";
     if (warn) { countEl.textContent = "⚠ image filter off"; return; }
     if (working) { countEl.textContent = "filtering…"; return; }
-    if (!settings.showBadge || !settings.enabled) { countEl.textContent = "Filters"; return; }
+    if (!settings.enabled) { countEl.textContent = "Off"; return; }
+    if (!settings.showBadge) { countEl.textContent = "Filters"; return; }
     const parts = [];
     if (settings.radiusEnabled && center) parts.push(`≤${settings.radiusMiles}mi`);
     if (settings.recency) parts.push(settings.recency === 1 ? "24h" : `${settings.recency}d`);
