@@ -189,6 +189,20 @@ html.mplens-away :is(#mplens-launcher, #mplens-panel, #mplens-hidden-panel, #mpl
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4), 0 0 0 3px rgba(240, 196, 83, 0.12);
 }
 #mplens-launcher { touch-action: none; }      /* draggable (content.js) */
+/* on/off switch at the right end of the pill */
+#mplens-launcher .mplens-onoff {
+  position: relative; display: block; width: 26px; height: 14px; margin-left: 2px;
+  border-radius: 7px; background: #f0c453; cursor: pointer; flex: none;
+  transition: background 0.15s ease;
+}
+#mplens-launcher .mplens-onoff > span {
+  position: absolute; top: 2px; left: 14px; width: 10px; height: 10px; border-radius: 50%;
+  background: #1d1f23; transition: left 0.15s ease;
+}
+#mplens-launcher.mplens-off { color: #8b8f97; border-color: #3a3d43; }
+#mplens-launcher.mplens-off .mplens-mark { color: #8b8f97; }
+#mplens-launcher.mplens-off .mplens-onoff { background: #4a4d54; }
+#mplens-launcher.mplens-off .mplens-onoff > span { left: 2px; background: #b9bcc2; }
 #mplens-launcher.mplens-dragging { cursor: grabbing; transform: none; transition: none; }
 #mplens-launcher .mplens-mark { color: #f0c453; display: block; }
 #mplens-launcher .mplens-count:empty { display: none; }

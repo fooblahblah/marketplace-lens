@@ -23,10 +23,13 @@ try {
   const start = await b.ev(RECT("#mplens-launcher"), s);
   const sx = Math.round((start.x + start.r) / 2), sy = Math.round((start.y + start.b) / 2);
   const click = async (x, y) => { await mouse("mousePressed", x, y); await mouse("mouseReleased", x, y); await sleep(400); };
+  // the middle of the "n hidden" count (the on/off switch is at the pill's right end)
+  const countAt = () => b.ev(`(() => { const r = document.querySelector("#mplens-launcher .mplens-count").getBoundingClientRect();
+    return [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)]; })()`, s);
   const opened = async () => ({ settings: (await b.ev(RECT("#mplens-panel"), s)).open, hidden: (await b.ev(RECT("#mplens-hidden-panel"), s)).open });
   const countText = await b.ev(`document.querySelector("#mplens-launcher .mplens-count").textContent`, s);
   // before any drag: the count opens the list of hidden listings
-  await click(start.r - 20, sy);
+  await click(...(await countAt()));
   let o = await opened();
   check(o.hidden && !o.settings, `a click on the count ("${countText}") opens the hidden list`);
   await b.ev("document.body.click()", s); await sleep(300);    // closes panels
@@ -53,7 +56,7 @@ try {
         `the panel opens beside the pill (panel ${p2.x},${p2.y}–${p2.b}; pill ${moved.x},${moved.y}–${moved.b}; window ${h})`);
   await b.ev("document.body.click()", s); await sleep(300);    // closes panels
   // after the drag: the count still opens the hidden list
-  await click(moved.r - 20, my);
+  await click(...(await countAt()));
   o = await opened();
   check(o.hidden && !o.settings, "after the drag, a click on the count still opens the hidden list");
   await b.ev("document.body.click()", s); await sleep(300);    // closes panels
