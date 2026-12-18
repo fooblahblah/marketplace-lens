@@ -112,6 +112,8 @@ Things to try first:
   (for example "24 hidden"). Click that text for the list; **Show** brings one back.
 - **Move the button** if it covers something: press on it and drag it anywhere. It stays
   where you put it.
+- **Turn it off for a moment:** click the small **switch** at the right end of the button
+  to see Facebook as it is (the button then says "Off"). Click it again to turn it back on.
 - **Filter by photo:** scroll down to **Image filter**, tick **Hide listings by their photo**
   and click **Test**. The first time, it downloads its picture model (372 MB, once): the
   settings show how far along it is. When it's done they show a green ✓ line.
