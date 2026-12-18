@@ -802,12 +802,20 @@
   function searchReport() {
     const words = searchRule();
     if (!words.length) return null;
-    const cards = [];
-    for (const v of imgVerdicts.values()) {
-      if (v.state !== "done" || cards.length >= 80) continue;
-      cards.push({ title: (v.title || "").slice(0, 40), match: titleMatchesSearch(v.title), likeness: v.res.likeness });
+    // this page's listings (not ones remembered from the page before), in
+    // page order, with what was decided and why
+    const cards = [], seen = new Set();
+    for (const a of document.querySelectorAll(ITEM_SEL)) {
+      const id = listingId(a);
+      if (!id || seen.has(id) || cards.length >= 250) continue;
+      seen.add(id);
+      const v = imgVerdicts.get(id);
+      const title = (v && v.title) || (a.__mplens && a.__mplens.title) || "";
+      cards.push({ title: title.slice(0, 40), match: titleMatchesSearch(title),
+                   likeness: v && v.state === "done" ? v.res.likeness : undefined,
+                   state: (a.dataset.mplens || "?") + (a.dataset.mplensWhy ? " " + a.dataset.mplensWhy : "") });
     }
-    return { words, likeMin: LIKE_MIN, seeds: searchSeeds.size, cards };
+    return { words, likeMin: LIKE_MIN, seeds: searchSeeds.size, sort: new URL(location.href).searchParams.get("sortBy"), cards };
   }
 
   function imageTimingReport() {
