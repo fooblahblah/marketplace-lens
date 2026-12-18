@@ -116,6 +116,12 @@ the features; this file is the working context.
   whole chain); `lab/fetch-photos.py` downloads Commons test photos to
   `lab/photos/` (gitignored).
 
+- Sorting is Facebook's own "Sort by" alone: the extension never writes or
+  removes `sortBy` (its "Sort newest first" setting, and 1.2.5's removal of
+  newest-first from new searches, fought the choice made in Facebook's menu;
+  removed Dec 18 2026, `test/sort.test.mjs`). The old `sortNewest` setting is
+  deleted on update.
+
 ## Tests
 Headless Chrome over CDP (`test/cdp.mjs`, no dependencies), with an HTTPS mock
 of www.facebook.com and of Facebook's photo host (`test/mock-server.mjs`,

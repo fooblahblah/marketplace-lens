@@ -1,6 +1,7 @@
 // Facebook's top-bar Marketplace button leads to /marketplace?ref=app_tab,
 // with no slash after "marketplace" (Dec 15 2026). The extension has to start
-// there, count it as Marketplace (badge shown) and steer its address (sort).
+// there, count it as Marketplace (badge shown) and steer its address
+// ("Listed within").
 //   node test/marketplace-address.test.mjs [extension dir]
 import { resolve } from "node:path";
 import { launch, sleep } from "./cdp.mjs";
@@ -32,10 +33,10 @@ try {
 
   const pop = await b.open(`chrome-extension://${b.extId}/popup.html`);
   await sleep(500);
-  await b.ev(`chrome.storage.sync.set({ sortNewest: true })`, pop.sessionId);
+  await b.ev(`chrome.storage.sync.set({ recency: 7 })`, pop.sessionId);
   await sleep(2500);
   const q = await b.ev("location.search", s);
-  check(q.includes("sortBy=creation_time_descend"), `"Sort newest first" applies at /marketplace (${q})`);
+  check(q.includes("daysSinceListed=7"), `"Listed within" applies at /marketplace (${q})`);
 } catch (e) {
   console.error("FAILED:", e.message);
   ok = false;

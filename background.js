@@ -134,7 +134,7 @@ class ServiceError extends Error {
 // Settings and the token from the GPU-server days (the image filter now only
 // runs in this browser)
 chrome.runtime.onInstalled.addListener(() => {
-  chrome.storage.sync.remove(["imageServer", "imageEngine"]);
+  chrome.storage.sync.remove(["imageServer", "imageEngine", "sortNewest"]);   // sorting: Facebook's own "Sort by"
   chrome.storage.local.remove("imageToken");
 });
 

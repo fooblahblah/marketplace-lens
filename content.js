@@ -33,7 +33,6 @@
     radiusEnabled: false,
     radiusMiles: 25,
     recency: 0,            // 0=any, else daysSinceListed (1/7/30)
-    sortNewest: false,
     localPickupOnly: false,
     steerFb: false,        // best-effort: push center lat/long/radius into FB URL
     tidyGrid: true,        // collapse layout gaps left by hidden cards
@@ -1056,7 +1055,6 @@
   function desiredParams() {
     const p = {
       daysSinceListed: settings.recency ? String(settings.recency) : null,
-      sortBy: settings.sortNewest ? "creation_time_descend" : null,
       deliveryMethod: settings.localPickupOnly ? "local_pick_up" : null,
       minPrice: settings.priceMin != null ? String(settings.priceMin) : null,
       maxPrice: settings.priceMax != null ? String(settings.priceMax) : null,
@@ -1085,25 +1083,12 @@
 
     for (const [k, v] of Object.entries(want)) {
       const cur = params.get(k);
-      if (k === "sortBy" && onSearchPage()) {
-        // a search keeps Facebook's ranking ("Suggested"), which puts what
-        // you searched for first; newest-first mixed in unrelated recent
-        // listings. Facebook carries a feed's sort into a new search, so it's
-        // taken off once per search; picked again there, it stays.
-        const search = location.pathname + "?" + params.get("query");
-        if (settings.sortNewest && cur === "creation_time_descend" &&
-            sessionStorage.getItem("mplens-sort-cleared") !== search) {
-          sessionStorage.setItem("mplens-sort-cleared", search);
-          params.delete(k);
-          changed = true;
-        }
-        continue;
-      }
       if (v === null) {
         if (cur === null) continue;
-        // only retract sort/delivery if they're the values we set, so a manual
-        // FB choice isn't wiped; recency/price are ours to manage freely
-        if (k === "sortBy" && cur !== "creation_time_descend") continue;
+        // only retract delivery if it's the value we set, so a manual FB
+        // choice isn't wiped; recency/price are ours to manage freely.
+        // (Sorting is Facebook's own "Sort by" alone: the extension's
+        // "Sort newest first" duplicated it and fought it on searches.)
         if (k === "deliveryMethod" && cur !== "local_pick_up") continue;
         // don't auto-strip FB's geo params — they may belong to FB's own picker
         if (k === "latitude" || k === "longitude" || k === "radius") continue;

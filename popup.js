@@ -14,7 +14,6 @@ const DEFAULTS = {
   radiusEnabled: false,
   radiusMiles: 25,
   recency: 0,
-  sortNewest: false,
   localPickupOnly: false,
   steerFb: false,
   tidyGrid: true,
@@ -41,7 +40,7 @@ const DEFAULTS = {
 };
 // settings from the GPU-server days, removed when the extension updates
 // (background.js) and on "Clear all"
-const OLD_KEYS = ["imageServer", "imageEngine"];
+const OLD_KEYS = ["imageServer", "imageEngine", "sortNewest"];
 
 const LIST_FIELDS = [
   "locationAllow",
@@ -51,7 +50,7 @@ const LIST_FIELDS = [
 ];
 const BOOL_FIELDS = [
   "enabled", "hideUnknownLocation", "hideShipped", "showBadge", "debug",
-  "radiusEnabled", "sortNewest", "localPickupOnly", "steerFb", "tidyGrid",
+  "radiusEnabled", "localPickupOnly", "steerFb", "tidyGrid",
   "showDismiss", "showDates", "hideSponsored", "hideRepeats", "imageFilter", "imageLearn", "imageInterestsOn"
 ];
 const NUM_FIELDS = ["priceMin", "priceMax", "radiusMiles", "imageThreshold", "imageSimilarity"];
