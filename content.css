@@ -450,3 +450,4 @@ html:not(.mplens-dismiss-on) .mplens-pick-x { display: none !important; }
   font-size: 13px; font-weight: 600; color: var(--secondary-text, #65676b);
 }
 .mplens-picks-since::after { content: ""; flex: 1; height: 1px; background: rgba(128, 128, 128, 0.35); }
+.mplens-picks-again.mplens-picks-stale { color: #fff; background: var(--accent, #1877f2); }

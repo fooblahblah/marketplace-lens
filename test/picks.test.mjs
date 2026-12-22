@@ -324,6 +324,48 @@ try {
   await close(page);
   await b.ev(`chrome.storage.local.remove(["dismissed", "allowed"])`, pop.sessionId);
 
+  // --- settings changed while My picks shows: Facebook is asked again only by Check again ---
+  const report = () => b.ev(`(async () => {
+    for (const t of await chrome.tabs.query({})) {
+      if (!(t.url || "").includes("page=fresh-home")) continue;
+      try { return await chrome.tabs.sendMessage(t.id, { type: "debugReport" }); } catch (e) { return { failed: String(e) }; }
+    }
+    return null; })()`, pop.sessionId);
+  const statusOf = (pg) => text(pg, "#mplens-picks .mplens-picks-status");
+  await store("sync", { mySearches: ["dirt bike"] });
+  page = await b.open(HOME);
+  await sleep(4000);
+  before = server.searches.length;
+  await store("sync", { priceMax: 1100 });                 // the dirt bikes cost $1,010 to $1,150
+  await sleep(1000);
+  check((await ids(page)).length === 10 && server.searches.length === before && /\b5 hidden/.test((await pill(page)) || "") &&
+        (await b.ev(`location.search`, page.sessionId)) === "?page=fresh-home",
+        `a price limit set meanwhile: what is there is judged again; no reload, nothing asked (${(await ids(page)).length} cards; ${await pill(page)})`);
+  await store("sync", { priceMax: null });
+  await sleep(1000);
+  check((await ids(page)).length === 15 && newestFirst(await ids(page)), "limit taken off: all 15 again, in order");
+  await store("sync", { mySearches: ["dirt bike", "emoto"] });
+  await sleep(1500);
+  check(server.searches.length === before && (await ids(page)).length === 15 && /Check again/.test((await statusOf(page)) || ""),
+        `a search word added: nothing is asked by itself; the page says to check again (${await statusOf(page)})`);
+  await b.ev(`document.querySelector("#mplens-picks .mplens-picks-again").click()`, page.sessionId);
+  await sleep(4000);
+  check(sentSince(before) === "dirt bike, emoto" && (await ids(page)).length === 30 && !/Check again/.test((await statusOf(page)) || ""),
+        `Check again asks with the new words (${sentSince(before)}; ${(await ids(page)).length} cards)`);
+  const rep = await report();
+  const pk = (rep && rep.picks) || {};
+  console.log("   picks: " + JSON.stringify({ ...pk, listings: (pk.listings || []).slice(0, 2) }).slice(0, 900));
+  check(pk.on === true && pk.drawn === 30 && Array.isArray(pk.searches) && pk.searches.map((x) => `${x.term}:${x.state}:${x.listings}`).join(" ") === "dirt bike:ok:15 emoto:ok:15" &&
+        pk.searches.every((x) => x.ms >= 0 && x.way === "B" && x.hasNext === false), `the debug report says what each search gave (${JSON.stringify(pk.searches)})`);
+  check(Array.isArray(pk.listings) && pk.listings.length === 30 && pk.listings[0].title === "Dirt bike 1" && pk.listings[0].state === "show", "…and each listing with what was decided");
+  check(rep && !/TESTTOKEN|LSDTOKEN|filter_location/.test(JSON.stringify(rep)), "no token or location in the report");
+  before = server.searches.length;
+  await store("sync", { mySearches: [] });
+  await sleep(1000);
+  check(/Add search words/.test((await text(page, "#mplens-picks .mplens-picks-note")) || "") && (await ids(page)).length === 0 && server.searches.length === before,
+        "the search words emptied: says so at once, sends nothing");
+  await close(page);
+
   // --- no search words ---
   await store("sync", { mySearches: [] });
   before = server.searches.length;

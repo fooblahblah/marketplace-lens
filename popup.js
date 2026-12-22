@@ -38,7 +38,8 @@ const DEFAULTS = {
   ],
   imageAvoid: [],
   imageThreshold: 0.5,
-  imageSimilarity: 0.9
+  imageSimilarity: 0.9,
+  mySearches: ["dirt bike", "mountain bike"]   // My picks' searches (content.js)
 };
 // settings from the GPU-server days, removed when the extension updates
 // (background.js) and on "Clear all"
@@ -59,7 +60,7 @@ const NUM_FIELDS = ["priceMin", "priceMax", "radiusMiles", "imageThreshold", "im
 const SELECT_FIELDS = ["recency"];          // numeric values
 const CHOICE_FIELDS = ["hideStyle", "interestJudge"];        // string values
 // one prompt per line, case and commas kept (unlike the keyword lists)
-const LINE_FIELDS = ["imagePrompts", "imageInterests", "imageAvoid"];
+const LINE_FIELDS = ["imagePrompts", "imageInterests", "imageAvoid", "mySearches"];
 // the image descriptions shipped before categories existed (now the "posing" preset)
 const OLD_DEFAULT_PROMPTS = [
   "a photo of a woman posing in lingerie or underwear",

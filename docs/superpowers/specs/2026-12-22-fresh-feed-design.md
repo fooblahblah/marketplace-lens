@@ -229,6 +229,22 @@ first, Fresh afterwards as another tab on the same grid.**
 - **Asking:** way B, so My picks needs one request of Facebook's on the
   page first (the home page makes several as it loads): Facebook's grid is
   hidden once the first answer is in.
+- **As built (Dec 22 2026), where it differs from the above:**
+  - A settings change never asks Facebook: new filters judge again what is
+    there; changed search words (or a longer "Listed within") mark the page
+    "click Check again". The settings save while you type, and each save
+    would have searched for half a word.
+  - While My picks is selected, the extension doesn't write its filters
+    into Facebook's address on the home page (that reload asked the
+    searches again); switching to Today's picks does.
+  - With no way of getting the session's parameters remembered, the first
+    search word is asked alone, and the others only if it was answered.
+  - Facebook's rows and its load marker are hidden by their own selectors
+    as well as through their common parent: a marker left drawn below My
+    picks came into range at the end of the page and Facebook loaded on.
+  - A listing whose photo can't be checked (filter not working) or whose
+    title can't be read yet is drawn after 10 s anyway; the first kind is
+    counted in "weren't checked".
 - **To find out while building:** whether "Suggested" can be read past 15
   (the debug report says how many pages each search gave); whether a price
   band gives a "Suggested" search another 15.

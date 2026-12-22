@@ -17,6 +17,19 @@ A Chrome/Brave extension that **enforces filters on Facebook Marketplace desktop
 
 While the strict radius is geocoding cities, the pill spins and reads **"filtering…"**, then settles to the hidden count — so you can always tell it's working rather than stuck. City lookups run in parallel (up to 5 at once) and are cached, so the first filter on a new area is quick and repeats are instant.
 
+## My picks (a faster home page)
+
+Facebook's "Today's picks" loads about a dozen mostly unrelated listings every few seconds. **My picks** is a second view of Marketplace's home page, picked with the switch the extension adds above the listings: `My picks | Today's picks` (your choice is remembered).
+
+- It runs each of your **My searches** (settings → My picks; one per line, e.g. `dirt bike`, `mountain bike`, `ktm 300`) as a Facebook search, all at once, and shows the results together: about 15 listings per search, in a second or two, newest first.
+- Every filter applies before a listing is drawn, including the image filter and your interests, so nothing appears and then vanishes. What was left out is in the pill's "hidden" list, with the reason and a Show button.
+- Listings posted since you last looked sit above a "New since …" line, and the pill counts them.
+- × dismisses a listing as on Facebook's grid. A click opens the listing in a new tab.
+- Facebook is asked only when you open My picks or click **Check again**: one request per search. Never on a timer or in the background. Changing a filter judges again what is already there; changing your searches waits for Check again.
+- The first time, My picks needs to have seen one Facebook search: search for anything from Marketplace's search box, scroll once, then go back to the home page. (It learns what Facebook's search request looks like from that, and keeps it in this browser.)
+
+It uses Facebook's own "Suggested" order. Sorted newest first, Facebook's searches return about 100 results that are only loosely related to the words, then unrelated new listings, so that order isn't used.
+
 ## Filtering vs. re-querying (how it works)
 
 The extension uses **both** approaches, each where it's strongest:
@@ -108,7 +121,9 @@ Both counts, with buttons to clear each, are in the **Hidden listings** section 
 | `manifest.json` | Extension config (MV3) |
 | `content.js` | Reads cards + applies filters on the page |
 | `content.css` | Hides filtered cards + styles the badge |
-| `page-hooks.js` | Runs in the page's own context: keeps Facebook loading when hidden cards leave gaps |
+| `page-hooks.js` | Runs in the page's own context: keeps Facebook loading when hidden cards leave gaps; sends My picks' searches |
+| `fresh-request.js` | Builds a Marketplace search request from a learned one and reads its answer |
+| `picks.js`, `picks-pool.js` | My picks: the home page's switch and grid; pooling the searches' answers |
 | `background.js` | Service worker: geocoding (caches city → lat/lon) and image filter requests |
 | `engine/`, `offscreen.html` | The image filter: the model on this computer's graphics chip |
 | `model/`, `vendor/` | The image filter's adapter files, and its runtime (`vendor/`: `scripts/fetch-vendor.sh`) |

@@ -287,8 +287,9 @@
   async function loadState() {
     const [s, local] = await Promise.all([
       chrome.storage.sync.get(DEFAULTS),
-      chrome.storage.local.get(["geoCenter", "dismissed", "allowed", "ruleCache", "learnedCache", "freshRecipe", "freshWay"])
+      chrome.storage.local.get(["geoCenter", "dismissed", "allowed", "ruleCache", "learnedCache", "freshRecipe", "freshWay", "picksOn"])
     ]);
+    picksSelected = !!local.picksOn;
     freshRecipe = local.freshRecipe || null;
     freshWay = local.freshWay || null;
     settings = { ...DEFAULTS, ...s };
@@ -438,6 +439,7 @@
    * chrome.storage.local. With it, picks.js asks searches of its own from
    * the home page (askFresh): page-hooks.js sends them with the session's
    * parameters, which never leave that script. */
+  let picksSelected = false;         // My picks is the home page's view (picks.js; storage.local "picksOn")
   let freshRecipe = null;            // { url, doc_id, variables, …, at }
   let freshWay = null;               // where the session's parameters came from when it last worked: A, A2, B, C
   const RECIPE_FIELDS = ["url", "doc_id", "variables", "fb_api_req_friendly_name", "fb_api_caller_class", "server_timestamps"];
@@ -1209,6 +1211,9 @@
 
   function reconcileUrl() {
     if (!settings.enabled || !canApplyParams()) return;
+    // My picks is showing instead of Facebook's feed: nothing of Facebook's
+    // to re-query, and a reload would ask My picks' searches again
+    if (picksSelected && onHome()) return;
     const url = new URL(location.href);
     const params = url.searchParams;
     const want = desiredParams();
@@ -2411,7 +2416,8 @@
                                       batches: probe.batches.slice(-25), net: probe.net.slice(-40),
                                       markerFires: probe.recentFires.slice(-30).map((f) => ({ t: f.t, sy: f.sy, tag: f.target && f.target.tag, h: f.target && f.target.h })) },
                      layout: compactInfo && { why: compactInfo.why, groups: compactInfo.groups.length, ...layoutHealth },
-                     idle: idleReport(probe), decisions: decisionsReport(), fresh: freshReport() });
+                     idle: idleReport(probe), decisions: decisionsReport(), fresh: freshReport(),
+                     picks: (() => { try { return picksReport ? picksReport() : null; } catch (e) { return { failed: String(e) }; } })() });
     }
   });
 
@@ -2697,6 +2703,7 @@
 
   /* ---------- what picks.js (My picks) uses of this script ---------- */
   const pageFns = [], settingsFns = [], recheckFns = [], feedFns = [], undismissFns = [];
+  let picksReport = null;
   function tell(fns, ...args) {
     for (const fn of fns) { try { fn(...args); } catch (e) { if (DEBUG) console.log("[mplens] " + (e && e.stack || e)); } }
   }
@@ -2753,6 +2760,17 @@
     isHome: () => ready && !!settings.enabled && onHome(),
     ask: askFresh, hasRecipe: () => !!freshRecipe, way: () => freshWay, refused: freshRefused,
     judge: judgeListing, fbPhoto,
+    // the rules judge goes by, as one string: changed = judge again
+    rulesKey: computeSig,
+    // what the image filter saw of a listing (debug report)
+    scoreOf(id) {
+      const v = imgVerdicts.get(id), r = v && v.state === "done" ? v.res : null;
+      return r ? { photo: r.interestShare, title: r.titleShare ?? (r.titlePending ? "pending" : undefined), block: r.blockShare } : null;
+    },
+    // My picks chosen or not on the home page: Facebook's address is left
+    // alone while it is, and brought up to date when it no longer is
+    picksChosen(v) { picksSelected = !!v; if (!picksSelected && ready) reconcileUrl(); },
+    setReport(fn) { picksReport = fn; },
     // fn(ids | null): what judge would say for these listings (null: any) may have changed
     onRecheck: (fn) => { recheckFns.push(fn); },
     reasonLabel, ageLabel, drawAge: renderAge,

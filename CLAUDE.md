@@ -86,6 +86,72 @@ the features; this file is the working context.
   hidden tab); a wake-up and a new load marker run it at once (`compactNow`).
   On a mock feed of 840 listings (`lab/growth-profile.mjs`) this took the
   extension's time per listing from 1.7-1.9 ms to 1.0-1.2 ms (Dec 22 2026).
+- **My picks** (`picks.js`, `picks-pool.js`, `fresh-request.js`; spec and
+  plan in `docs/superpowers/`, 2026-12-22-fresh-feed): on the home page
+  (`/marketplace`, `/marketplace/`, no `query`) a switch `My picks | Today's
+  picks` above Facebook's grid (storage.local `picksOn`). My picks asks
+  Facebook one search per line of `mySearches`, all at once, in Facebook's
+  "Suggested" order (first page only: ~15 on-topic listings a word), pools
+  them (one entry per id; nothing handed out until all have answered or 4 s)
+  and draws them newest first in its own grid (`#mplens-picks`). The owner
+  chose this over the date-sorted "Fresh" view after the measurements below;
+  Fresh (newest-first searches merged, the spec's Design) is not built.
+  - Asking: on a search page `page-hooks.js` notes Facebook's search request
+    (`CometMarketplaceSearchContentPaginationQuery`): the "recipe" = `doc_id`,
+    `variables` and three more keys, no tokens (event `mplens-fresh-recipe` →
+    storage.local `freshRecipe`; it holds the search area, so it never goes
+    in a report). `content.js` `askFresh` → event `mplens-fresh-ask` →
+    `page-hooks.js` builds the body (`fresh-request.js`: query, no cursor,
+    sort removed for "Suggested", day list = `recency` days or 7, price
+    bounds and category cleared) and sends it with the session's parameters,
+    which never leave that script: way **B** copies them (and the headers)
+    from Facebook's latest GraphQL request on the page, waiting up to 5 s
+    for one; **A2** / **A** read the page's modules (`window.require`);
+    **C** is B with plain headers. The way that worked is remembered
+    (`freshWay`; on the real page B answered, the others are untested). With
+    none remembered the first word is asked alone and the rest only if a way
+    worked (a refused recipe costs 4 requests, not 4 a word). Every search
+    of a run refused: the way is forgotten, next time the recipe
+    (`core.refused`). "Nothing found" (an answer with `data` and no error)
+    is not a refusal.
+  - Facebook is asked only when My picks is opened (the switch, or a visit
+    with it selected) with the tab in front, or on **Check again**: never on
+    a timer, in a hidden tab, or because a setting changed. A filter change
+    judges again what is there (`rejudge`); changed search words (or a
+    longer "Listed within") only mark the run stale ("click Check again"):
+    the settings save while you type, and each save would have searched for
+    half a word. While My picks is selected on the home page `reconcileUrl`
+    leaves Facebook's address alone (its reload asked the searches again on
+    every price change); switching to Today's picks brings it up to date.
+  - `content.js` gives `picks.js` what it needs as `globalThis.MPLENS_CORE`
+    (set at the end of its IIFE; both run in the isolated world):
+    `judge(listing)` runs the card rules from a search's data
+    (`evaluateRules`, then `imageCheckUrl` with the photo's address) →
+    show / hide + reason / pending. A listing is drawn once every check has
+    passed it and then stays until ×: nothing is shown and taken away, and
+    drawn cards never move (late answers and late verdicts append; the queue
+    is drawn in order up to the first listing still being checked). Where a
+    card of Facebook's is shown while the image filter is down or its title
+    unread and hidden later, `judge` says pending with `wait: "down"` /
+    `"title"`, and My picks draws it anyway after 10 s (`PHOTO_WAIT_MS`),
+    saying "weren't checked" for the first kind.
+  - Facebook's grid while My picks shows (root classes `mplens-picks-on`,
+    and `mplens-picks-ready` once the first answer is in: way B needs
+    Facebook's page to have made a request): `.mplens-row`, the load marker
+    (`[data-mplens-sentinel]`) and the rows' common parent (`.mplens-fb-feed`)
+    are `display: none`. The marker must be hidden itself: outside the rows'
+    parent it sat below My picks' grid, came into range at the end of the
+    page and Facebook loaded for ever (mock: 3 → 40 requests).
+    `pauseFeed` stops `moveLoadMarker` drawing it closer.
+  - The pill and the hidden list are My picks' while it shows
+    (`setPillCounts`, `setHiddenSource`: "n new · m hidden", each left-out
+    listing with its reason, Show / Always). × = `core.dismiss` (same
+    storage, photo example, Undo toast); Undo puts the card back.
+    "New since": storage.local `picksLook = {t, mark}`; opening again within
+    10 minutes keeps `mark`. A card is a `div[role=link]` (a click opens a
+    new tab), never an `<a href=/marketplace/item/…>`: `content.js` would
+    take that for one of Facebook's cards. Facebook's text goes in with
+    `textContent`; photos only from `*.fbcdn.net` (`core.fbPhoto`).
 - Listing dates: Facebook's data has `creation_time` (Unix s) on every listing
   (cards don't show it). `page-hooks.js` reads it from the page's embedded JSON
   `<script>`s (watched only until 5 s after load) and from GraphQL answers
@@ -183,6 +249,12 @@ the features; this file is the working context.
 Headless Chrome over CDP (`test/cdp.mjs`, no dependencies), with an HTTPS mock
 of www.facebook.com and of Facebook's photo host (`test/mock-server.mjs`,
 `test/pages/*.html`). Run with node, e.g. `node test/holes.test.mjs`.
+- `fresh-request`, `picks-pool` (plain node, no browser), `fresh-ask`, `picks`
+  (mock search answers: `test/fresh-fixtures.mjs`; home page
+  `test/pages/fresh-home.html` at `/marketplace?page=fresh-home`),
+  `picks-engine` (the real model: needs `vendor/` and `lab/photos/`, else
+  prints SKIP; passed on WebGPU here Dec 22 2026). Headless Chrome never
+  hides a tab, so "asks only with the tab in front" is untested.
 - `holes`, `partial-row`, `load-marker`, `lookahead`, `load-cycles`, `idle`, `dates`, `recency`, `settings-scroll`, `pending-holes`, `layout-heal`, `sort`, `onoff`, `settings-sync`, `repeats`, `launcher-drag`, `widget-away`, `marketplace-address`,
   `engine-start`, `engine`, `engine-loading` (the last two need `vendor/` and
   `lab/photos/`, WebGPU flags below, and download the 372 MB model each run),
@@ -214,6 +286,10 @@ first 40 answers: a slow or failed start), `image.learned` (each
 learned-categories answer, and whether it changed them, which rescores the
 page), `image.shownThenHidden` (listings shown, then hidden without you
 doing anything: each leaves a hole on screen until the next match fills it),
+`picks` (My picks: each search's state, listing count, time, way and
+whether Facebook offers a next page; what was drawn and left out by reason;
+each listing with its age, decision and photo / title scores) and `fresh`
+(the recipe's age and the remembered way; no tokens, no search area),
 and the engine's stats, recent requests and `loads` (how long each model
 took to load, by step). Ask the owner for one rather than
 guessing; mock pages behave differently from Facebook. In debug mode the page
@@ -280,9 +356,31 @@ also saves a structure report to `chrome.storage.local` (`debugReport`).
   each), and take as long as one (~2–3 s), so Facebook doesn't slow them.
   Re-asking Facebook's cursor a moment later shared only 3 of 12 listings with
   its own answer; a fresh start (no cursor) gave 31, half already on the page.
+- Facebook's Marketplace search, asked by the extension (Dec 22 2026, the
+  owner's account, 250 mi radius; probes `lab/interest-search-*.js`,
+  `lab/fresh-home-probe.js`, then a debug-mode test build):
+  - Asking from the home page works (way B; 0.5-3.3 s a request; requests
+    sent together take as long as one).
+  - "Suggested" (no `commerce_search_sort_by`): 15 listings a search, all on
+    topic ("dirt bike": 15 dirt bikes, 7 h to 9 days old, in no order of
+    age); the second page came back empty.
+  - Newest first (`CREATION_TIME_DESCEND`): ~100 results (~17 h for "dirt
+    bike"), ~40% on topic by title, then pages of unrelated brand-new
+    listings (a listing ≥ 1 h newer than the one before marks the start).
+    The owner: "newest first eventually returns totally unrelated listings
+    … Suggested seems to stay relevant". A narrow word doesn't narrow it
+    ("ktm": 72 listings in 16 h, with a 1979 Honda and car fender liners).
+    The cap is a count, not a time: "dirt bike" at $4,000 and up gave 72
+    on-topic listings back to 26 h without reaching the end (price bounds
+    are in cents). Category ids don't separate dirt bikes from cars;
+    single-day requests don't isolate that day.
 
 ## Open ideas (not started)
-- One-click searches for each interest (dense feeds instead of "Today's picks").
+- Fresh: newest-first searches merged by date as a third tab next to My
+  picks (the spec's Design; price bands reach past the ~100-result cap).
+- Reading "Suggested" past its first 15 listings (Facebook's own search page
+  does; the debug report's `picks.searches[].hasNext` says whether Facebook
+  offers a next page).
 - fp16 only if a later ONNX Runtime / model export computes it correctly
   (startup self-check against a fixed test image); it would mainly halve the
   download, since fp32 is already fast enough.

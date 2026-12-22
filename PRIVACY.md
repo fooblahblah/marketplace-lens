@@ -1,6 +1,6 @@
 # Privacy Policy — Marketplace Lens
 
-_Last updated: 2026-12-09_
+_Last updated: 2026-12-22_
 
 Marketplace Lens is a browser extension that filters Facebook Marketplace
 listings locally in your browser. This policy explains exactly what it does and
@@ -26,6 +26,11 @@ Marketplace listing IDs and titles of listings you dismiss with the × button,
 and the IDs of listings your filters rejected. You can clear either list from
 the settings panel at any time.
 
+For My picks (below), the same storage also keeps the shape of Facebook's
+search request as last seen on a search page of yours (its query ID and
+options, which include the search area Facebook used; no login tokens), and
+the time you last opened My picks.
+
 ## Network requests the extension makes
 
 To enforce a strict mile radius, the extension converts place names into
@@ -41,6 +46,13 @@ These requests contain only place names or ZIP codes. They do **not** include
 your identity, your Facebook account, your browsing history, or any listing
 details beyond the location string. Results are cached locally to minimize
 requests. Use of these services is subject to their own privacy policies.
+
+**My picks.** On Marketplace's home page, when you open My picks or click
+Check again, the extension sends Facebook's own search request from the page,
+once for each of your "My searches", exactly as the page would if you typed
+them into Marketplace's search box: to facebook.com, with your Facebook
+session. Nothing is sent anywhere else, nothing is sent on a timer or in the
+background, and your session's tokens are never stored or passed on.
 
 The extension also reads and modifies the content of Facebook Marketplace pages
 you visit (to hide listings and to set Facebook's own filter URL parameters).

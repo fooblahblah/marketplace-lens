@@ -44,6 +44,12 @@
   let run = null;                    // the searches asked and what came of them
   let runSeq = 0;
   let feedRoot = null;               // what holds Facebook's rows
+  // settings the listings are judged by, besides core.rulesKey(): a change
+  // means judging again what is there (no request)
+  const JUDGE_KEYS = ["hideRepeats", "localPickupOnly", "imageFilter", "imageCategories", "imagePrompts", "imageLearn",
+                      "imageLearnedOff", "imageInterestsOn", "imageInterests", "imageAvoid", "interestJudge",
+                      "imageThreshold", "imageSimilarity"];
+  const judgeSig = () => { const s = core.settings(); return core.rulesKey() + JSON.stringify(JUDGE_KEYS.map((k) => s[k])); };
   let look = null;                   // { t: when My picks was last opened, mark: what "new" is counted from } ("picksLook")
   let pillShown = "";
 
@@ -159,7 +165,8 @@
     const mark = again && run ? run.mark : look ? (now - look.t < LOOK_KEEP_MS ? look.mark ?? null : look.t) : null;
     const r = run = { id: ++runSeq, terms, pool: null, queue: [], next: 0, cards: 0, leftOut: [], repeats: new Set(),
                       ready: false, done: false, at: now, answers: [], problem: null,
-                      waitSince: 0, unchecked: 0, cleared: !again, mark, newDrawn: 0, sinceEl: null };
+                      waitSince: 0, unchecked: 0, cleared: !again, mark, newDrawn: 0, sinceEl: null,
+                      sig: judgeSig(), days: core.settings().recency || 7, stale: false };
     if (!again) gridEl.replaceChildren();
     if (!terms.length) { r.problem = "no-words"; r.ready = r.done = true; clearOld(r); return; }
     if (!core.hasRecipe()) { r.problem = "no-recipe"; r.ready = r.done = true; clearOld(r); return; }
@@ -213,6 +220,14 @@
     advance(r);
     if (r.done && r.next >= r.queue.length) clearOld(r);     // nothing (more) to draw
     render();
+  }
+  // The filters changed: everything this run has is judged and drawn again.
+  // (Cards move: like the full re-layout of Facebook's grid on a settings change.)
+  function rejudge(r) {
+    r.next = 0; r.cards = 0; r.leftOut = []; r.repeats = new Set(); r.newDrawn = 0; r.sinceEl = null;
+    r.unchecked = 0; r.waitSince = 0; r.cleared = true;
+    gridEl.replaceChildren();
+    step(r);
   }
   function clearOld(r) {
     if (r.cleared) return;
@@ -345,12 +360,16 @@
       if (failed.length) status += ` · ${failed.join(", ")} didn't answer`;
       if (r.unchecked) status = `The image filter isn't working: ${r.unchecked === r.cards ? "these" : r.unchecked} listings weren't checked · ` + status;
     }
+    // search words (or how far back to look) changed: Facebook is asked only on a click
+    if (r.stale) status = "Your searches changed: click Check again" + (status ? " · " + status : "");
+    againEl.classList.toggle("mplens-picks-stale", r.stale);
     statusEl.textContent = status;
     statusEl.title = status;
 
     // nothing to show: say why, with Facebook's own searches to fall back on
     let note = "", links = [];
-    if (r.problem === "no-words") note = "Add search words under My searches in the settings.";
+    if (r.problem && r.stale) note = "Your searches changed: click Check again.";
+    else if (r.problem === "no-words") note = "Add search words under My searches in the settings.";
     else if (r.problem === "no-recipe") {
       note = "My picks needs to see one Facebook search first: open one of these, scroll once, then come back.";
       links = r.terms;
@@ -430,11 +449,16 @@
   }
 
   /* ---------- on / off ---------- */
-  function sync() {
+  // arrived: the page was opened or come back to (not a settings change)
+  function sync(arrived = false) {
     if (!loaded) return;
     if (!core.isHome()) { detach(); return; }
     // asked only with the tab in front (page-hooks.js sends nothing otherwise)
-    if (on && !run && !document.hidden) start();
+    if (on && !document.hidden) {
+      // what stopped the last try is gone: a search has been seen since, or search words added
+      const unstuck = arrived && run && ((run.problem === "no-recipe" && core.hasRecipe()) || (run.problem === "no-words" && searchWords().length));
+      if (!run || unstuck) start();
+    }
     place();
     render();
   }
@@ -442,18 +466,57 @@
     if (on === v) return;
     on = v;
     try { chrome.storage.local.set({ picksOn: v }); } catch (e) {}
+    core.picksChosen(v);              // Today's picks: Facebook's address gets the filters (may reload)
+    sync(true);
+  }
+  // A setting changed. Facebook is never asked because of one: new filters
+  // judge again what is there; new search words wait for Check again.
+  function onSettings() {
+    const r = run;
+    if (loaded && r && core.isHome()) {
+      const words = searchWords();
+      if (!words.length) { if (r.problem !== "no-words") start(); }
+      else {
+        r.stale = words.join("\n") !== r.terms.join("\n") || (core.settings().recency || 7) > r.days;
+        const sig = judgeSig();
+        if (sig !== r.sig) { r.sig = sig; if (r.pool) rejudge(r); }
+      }
+    }
     sync();
   }
 
-  core.onPage(sync);
-  core.onSettings(sync);
+  /* ---------- debug report ("picks") ---------- */
+  core.setReport(() => {
+    const r = run;
+    const out = { on, look: look && { mark: look.mark ?? null, minutesAgo: Math.round((Date.now() - look.t) / 60000) }, run: null };
+    if (!r) return out;
+    const st = r.pool ? r.pool.status() : [];
+    const left = {}, why = new Map();
+    for (const x of r.leftOut) { left[x.reason] = (left[x.reason] || 0) + 1; why.set(x.l.id, x.reason); }
+    const drawn = new Set([...gridEl.querySelectorAll(".mplens-pick")].map((c) => c.dataset.id));
+    return Object.assign(out, {
+      run: { secondsAgo: Math.round((Date.now() - r.at) / 1000), problem: r.problem, ready: r.ready, done: r.done, stale: r.stale, markSet: r.mark != null },
+      searches: st.map((s) => {
+        const a = r.answers.find((x) => x.term === s.term) || {};
+        return { term: s.term, state: s.state, listings: s.listings, error: s.error, ms: a.ms ?? null, way: a.way ?? null,
+                 hasNext: a.hasNext ?? null, tried: (a.tried || []).map((t) => ({ way: t.way, status: t.status, ms: t.ms, listings: t.listings, error: t.error })) };
+      }),
+      drawn: r.cards, leftOut: left, unchecked: r.unchecked,
+      listings: r.queue.slice(0, 300).map((l) => ({
+        title: String(l.title || "").slice(0, 60), terms: l.terms, hoursOld: l.t == null ? null : Math.round((Date.now() / 1000 - l.t) / 360) / 10,
+        state: drawn.has(l.id) ? "show" : why.has(l.id) ? "hide " + why.get(l.id) : "waiting", ...(core.scoreOf(l.id) || {}) }))
+    });
+  });
+
+  core.onPage(() => sync(true));
+  core.onSettings(onSettings);
   core.onFeed(() => { if (loaded && core.isHome()) { place(); if (!el.isConnected) return; render(); } });
   core.onRecheck(() => { if (run) step(run); });
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) sync(); });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) sync(true); });
   chrome.storage.local.get(["picksOn", "picksLook"]).then((o) => {
     on = !!o.picksOn;
     if (o.picksLook && typeof o.picksLook.t === "number") look = o.picksLook;
     loaded = true;
-    sync();
+    sync(true);
   }, () => { loaded = true; });
 })();

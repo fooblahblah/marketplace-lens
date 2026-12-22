@@ -40,6 +40,19 @@ try {
   check(!saved.imageInterests.includes(LINE), `the deleted line stays deleted (${JSON.stringify(saved.imageInterests)})`);
   check(saved.showDates === false, "the other copy's change was saved");
   check(!(await b.ev(`document.getElementById("imageInterests").value`, other.sessionId)).includes(LINE), "the other copy shows the deletion");
+
+  // My searches (My picks' search words): typed in one copy, shown in the other
+  await b.send("Page.bringToFront", {}, a.sessionId);
+  await b.ev(`(() => { const t = document.getElementById("mySearches"); t.focus();
+    t.value = "dirt bike\\nktm 300"; t.dispatchEvent(new Event("input", { bubbles: true })); t.blur(); })()`, a.sessionId);
+  let words;
+  for (let i = 0; i < 15; i++) {
+    await sleep(200);
+    words = await b.ev(`new Promise((r) => chrome.storage.sync.get({ mySearches: null }, (o) => r(o.mySearches)))`, a.sessionId);
+    if (words && words.includes("ktm 300")) break;
+  }
+  check(JSON.stringify(words) === JSON.stringify(["dirt bike", "ktm 300"]), `My searches are saved, one per line (${JSON.stringify(words)})`);
+  check((await b.ev(`document.getElementById("mySearches").value`, other.sessionId)) === "dirt bike\nktm 300", "the other copy shows them");
 } catch (e) {
   console.error("FAILED:", e.message);
   ok = false;
