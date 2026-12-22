@@ -193,6 +193,12 @@ html.mplens-away :is(#mplens-launcher, #mplens-panel, #mplens-hidden-panel, #mpl
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4), 0 0 0 3px rgba(240, 196, 83, 0.12);
 }
 #mplens-launcher { touch-action: none; }      /* draggable (content.js) */
+/* My picks | Today's picks, on the home page */
+#mplens-launcher .mplens-picks-pill { display: flex; flex: none; padding: 2px; border-radius: 10px; background: rgba(240, 196, 83, 0.12); }
+#mplens-launcher .mplens-picks-pill[hidden] { display: none; }
+#mplens-launcher .mplens-picks-pill > span { padding: 1px 8px; border-radius: 8px; font-size: 12px; line-height: 16px; color: #b9a978; }
+#mplens-launcher .mplens-picks-pill > span[aria-selected="true"] { background: #f0c453; color: #1d1f23; font-weight: 600; }
+#mplens-launcher .mplens-picks-pill > span:hover:not([aria-selected="true"]) { color: #f4e3b0; }
 /* on/off switch at the right end of the pill */
 #mplens-launcher .mplens-onoff {
   position: relative; display: block; width: 26px; height: 14px; margin-left: 2px;
@@ -397,25 +403,9 @@ html.mplens-picks-on.mplens-picks-ready .mplens-fb-path ~ :not(script, style):no
   color: var(--primary-text, #050505);
 }
 html:not(.mplens-picks-on) #mplens-picks { padding-bottom: 4px; }
-/* stays on screen under Facebook's top bar (picks.js pin: --mplens-top, --mplens-wash) */
-.mplens-picks-bar {
-  display: flex; align-items: center; gap: 12px; height: 36px; margin-bottom: 8px;
-  position: sticky; top: var(--mplens-top, 0px); z-index: 2; background: var(--mplens-wash, transparent);
-  padding: 6px 0; box-sizing: content-box;
-}
-/* on Today's picks the bar is all of #mplens-picks: that sticks instead,
-   within Facebook's feed column */
-html:not(.mplens-picks-on) #mplens-picks {
-  position: sticky; top: var(--mplens-top, 0px); z-index: 2; background: var(--mplens-wash, transparent);
-  padding-top: 0; margin-top: 8px;   /* the same space above, but the bar sits flush under the top bar */
-}
-.mplens-picks-tabs { display: flex; flex: none; padding: 2px; border-radius: 18px; background: var(--secondary-button-background, rgba(128, 128, 128, 0.16)); }
-.mplens-picks-tabs button {
-  all: unset; box-sizing: border-box; padding: 6px 14px; border-radius: 16px; cursor: pointer;
-  font-family: inherit; font-weight: 600; font-size: 14px; line-height: 20px; color: var(--secondary-text, #65676b);
-}
-.mplens-picks-tabs button[aria-selected="true"] { background: var(--surface-background, #fff); color: var(--primary-text, #050505); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2); }
-.mplens-picks-tabs button:focus-visible { outline: 2px solid var(--accent, #1877f2); }
+.mplens-picks-bar { display: flex; align-items: center; gap: 12px; height: 36px; margin-bottom: 8px; }
+/* Today's picks: nothing of My picks above Facebook's grid (the switch is in the pill) */
+html:not(.mplens-picks-on) #mplens-picks { display: none; }
 /* one line, whatever it says: a taller bar would move the cards under it */
 .mplens-picks-status { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; color: var(--secondary-text, #65676b); }
 html:not(.mplens-picks-on) .mplens-picks-status, html:not(.mplens-picks-on) .mplens-picks-note, html:not(.mplens-picks-on) .mplens-picks-grid { display: none; }

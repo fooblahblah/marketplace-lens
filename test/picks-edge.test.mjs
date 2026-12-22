@@ -7,6 +7,7 @@
 import { resolve } from "node:path";
 import { launch, sleep } from "./cdp.mjs";
 import { startMockServer } from "./mock-server.mjs";
+import { FIXTURES } from "./fresh-fixtures.mjs";
 
 const ext = resolve(process.argv[2] || resolve(import.meta.dirname, ".."));
 const server = startMockServer();
@@ -69,7 +70,7 @@ try {
   await store("local", { picksOn: false });
   page = await b.open(HOME + "&oneRow=1500");
   await sleep(4000);
-  check((await text(page, "#mplens-picks [role=tab][aria-selected=true]")) === "Today's picks", "the same page with Today's picks selected: the switch is there");
+  check((await text(page, "#mplens-launcher [data-picks][aria-selected=true]")) === "Today's", "the same page with Today's picks selected: the switch is there");
   await close(page);
 
   // --- photo checks go out together, not one listing at a time ---
@@ -80,7 +81,7 @@ try {
   await store("sync", { imageFilter: true });
   await sleep(1500);
   await b.evExt(`__img.calls.length = 0; 1`, page);
-  await b.ev(`[...document.querySelectorAll("#mplens-picks [role=tab]")].find((t) => t.textContent === "My picks").click()`, page.sessionId);
+  await b.ev(`document.querySelector('#mplens-launcher [data-picks="mine"]').click()`, page.sessionId);
   await sleep(2500);
   let calls = await b.evExt(`__img.calls.map((c) => c.n)`, page);
   check((await ids(page)).length === 29 && (await waits(page)) === 0 && calls.length <= 6 && Math.max(...calls) === 8,
@@ -94,7 +95,7 @@ try {
   page = await b.open(HOME);
   await sleep(2000);
   await b.evExt(FAKE, page);
-  await b.ev(`[...document.querySelectorAll("#mplens-picks [role=tab]")].find((t) => t.textContent === "My picks").click()`, page.sessionId);
+  await b.ev(`document.querySelector('#mplens-launcher [data-picks="mine"]').click()`, page.sessionId);
   await sleep(120);                                         // answers in, photo checks out
   await go(page, "/marketplace/category/fresh-search?query=land+cruiser");
   await sleep(2500);
@@ -170,28 +171,17 @@ try {
     let seen = await look();
     check(seen.cards === 29 && !seen.head && !seen.skel && !seen.next && !seen.fbskel && !seen.fbCard && seen.rail && seen.bar && seen.loc && seen.left >= seen.railRight,
           `page with a rail, a heading and loading tiles (${frame === "1" ? "marked as navigation" : "nothing marked"}): only the feed's column is replaced (${JSON.stringify(seen)})`);
-    // the switch, status and Check again stay under the top bar as the page scrolls
-    const pinned = () => b.ev(`(() => { scrollTo(0, 900); const r = document.querySelector("#mplens-picks .mplens-picks-bar").getBoundingClientRect();
-      const hit = document.elementFromPoint(r.left + 40, r.top + r.height / 2);
-      return { scrolled: scrollY, top: Math.round(r.top), onTop: !!hit && !!hit.closest(".mplens-picks-bar") }; })()`, page.sessionId);
-    await sleep(300);
-    let pin = await pinned();
-    await sleep(300);
-    pin = await pinned();
-    check(pin.scrolled >= 900 && pin.top === 56 && pin.onTop, `scrolled down: the bar stays just under the top bar, over the cards (${JSON.stringify(pin)})`);
-    await b.ev(`scrollTo(0, 0); 1`, page.sessionId);
-    await b.ev(`[...document.querySelectorAll("#mplens-picks [role=tab]")].find((t) => t.textContent === "Today's picks").click()`, page.sessionId);
+    // the status and Check again sit above the cards, not over them
+    const clear = await b.ev(`(() => { const bar = document.querySelector("#mplens-picks .mplens-picks-bar").getBoundingClientRect(), card = document.querySelector("#mplens-picks .mplens-pick").getBoundingClientRect();
+      return { barBottom: Math.round(bar.bottom), cardTop: Math.round(card.top) }; })()`, page.sessionId);
+    check(clear.barBottom <= clear.cardTop, `at the top of the page the bar is above the first row (${JSON.stringify(clear)})`);
+    await b.ev(`document.querySelector('#mplens-launcher [data-picks="fb"]').click()`, page.sessionId);
     await sleep(800);
     seen = await look();
-    check(seen.head && seen.skel && seen.next && seen.fbskel && seen.fbCard && seen.rail && seen.left >= seen.railRight && seen.bottom <= seen.headTop,
-          `…and Today's picks is whole again, the switch above its heading (${JSON.stringify(seen)})`);
-    // a long feed of Facebook's below the switch, as on the real page
-    await b.ev(`document.getElementById("mplens-picks").parentElement.style.minHeight = "4000px"; 1`, page.sessionId);
-    await sleep(300);
-    pin = await pinned();
-    check(pin.top === 56 && pin.onTop, `…and on Today's picks the switch stays reachable too (${JSON.stringify(pin)})`);
-    await b.ev(`scrollTo(0, 0); 1`, page.sessionId);
-    await b.ev(`[...document.querySelectorAll("#mplens-picks [role=tab]")].find((t) => t.textContent === "My picks").click()`, page.sessionId);
+    const picksShown = await b.ev(`document.getElementById("mplens-picks").checkVisibility()`, page.sessionId);
+    check(seen.head && seen.skel && seen.next && seen.fbskel && seen.fbCard && seen.rail && !picksShown,
+          `…and Today's picks is whole again, nothing of My picks above its heading (${JSON.stringify(seen)})`);
+    await b.ev(`document.querySelector('#mplens-launcher [data-picks="mine"]').click()`, page.sessionId);
     await sleep(500);
     await close(page);
   }
@@ -209,6 +199,17 @@ try {
   await sleep(3000);
   check(server.searches.length === before + 2 && server.searches.slice(before).every((x) => String(x.days).split(";").length === 4),
         `"Listed within" 3 days: that limit goes with them (${JSON.stringify(server.searches.slice(before).map((x) => x.days))})`);
+  await close(page);
+  // hours: Facebook is asked for whole days, the listings are cut to the hour
+  await store("sync", { recency: 4 / 24 });
+  before = server.searches.length;
+  page = await b.open(HOME);
+  await sleep(3500);
+  const ageOf = (id) => { for (const list of Object.values(FIXTURES)) for (const f of list) if (f.id === id) return f.ageS; };
+  got = await ids(page);
+  const pillText = await b.ev(`(document.querySelector("#mplens-launcher .mplens-count") || {}).textContent || ""`, page.sessionId);
+  check(server.searches.slice(before).every((x) => String(x.days).split(";").length === 2) && got.length >= 10 && got.every((id) => ageOf(id) < 4 * 3600) && /\b4h\b/.test(pillText),
+        `"Listed within" 4 hours: a day asked of Facebook, only listings under 4 hours drawn, the pill says 4h (${got.length} cards, oldest ${Math.max(...got.map(ageOf))} s; ${JSON.stringify(server.searches.slice(before).map((x) => x.days))}; ${pillText})`);
   await close(page);
   await store("sync", { recency: 0 });
 

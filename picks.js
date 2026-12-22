@@ -81,17 +81,8 @@
   const el = mk("div");
   el.id = "mplens-picks";
   const bar = mk("div", "mplens-picks-bar");
-  const tabs = mk("div", "mplens-picks-tabs");
-  tabs.setAttribute("role", "tablist");
-  const tabMine = mk("button", "", "My picks"), tabFb = mk("button", "", "Today's picks");
-  for (const [b, v] of [[tabMine, true], [tabFb, false]]) {
-    b.type = "button";
-    b.setAttribute("role", "tab");
-    b.addEventListener("click", (e) => { e.stopPropagation(); choose(v); });
-    tabs.append(b);
-  }
-  tabMine.title = "Listings from your own searches (My searches in the settings), with your filters";
-  tabFb.title = "Facebook's own feed";
+  // The switch My picks | Today's is in the pill (content.js setPillPicks):
+  // above the listings it scrolled away (owner, Dec 22 2026).
   const statusEl = mk("div", "mplens-picks-status");
   const againEl = mk("button", "mplens-picks-again", "Check again");
   againEl.type = "button";
@@ -102,7 +93,7 @@
     start(true);
     render();
   });
-  bar.append(tabs, statusEl, againEl);
+  bar.append(statusEl, againEl);
   const noteEl = mk("div", "mplens-picks-note");
   const gridEl = mk("div", "mplens-picks-grid");
   // the end of the grid: coming near it asks for more (moreNear); the
@@ -411,8 +402,7 @@
   const clock = (ms) => new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }).toLowerCase();
   function render() {
     const home = core.isHome();
-    tabMine.setAttribute("aria-selected", String(on));
-    tabFb.setAttribute("aria-selected", String(!on));
+    core.setPillPicks(home ? { on, choose } : null);
     const r = run, showing = home && on && !!r;
     root.classList.toggle("mplens-picks-on", home && on);
     // Facebook's grid goes once the first answer is in: the searches copy
@@ -536,32 +526,6 @@
   // loading tiles and load marker around them. (First placed next to the
   // rows' common parent: on the real page "Today's picks" and Facebook's
   // loading tiles stayed below the cards, Dec 22 2026.)
-  // The bar (switch, status, Check again) stays on screen as the page
-  // scrolls (content.css: sticky), just under Facebook's top bar, on the
-  // page's own background so cards scroll under it cleanly. Before, it
-  // scrolled away with the cards (owner, Dec 22 2026).
-  function pin() {
-    if (!el.isConnected) return;
-    let top = 0;
-    for (const hit of document.elementsFromPoint(innerWidth / 2, 1)) {
-      if (el.contains(hit)) continue;
-      for (let n = hit; n && n !== document.body && n !== root; n = n.parentElement) {
-        const pos = getComputedStyle(n).position;
-        if (pos !== "fixed" && pos !== "sticky") continue;
-        const r = n.getBoundingClientRect();
-        if (r.top <= 0 && r.bottom > 0 && r.bottom < innerHeight / 3) top = Math.max(top, Math.round(r.bottom));
-        break;
-      }
-    }
-    let wash = "";
-    for (let n = el.parentElement; n && !wash; n = n.parentElement) {
-      const c = getComputedStyle(n).backgroundColor;
-      if (c && c !== "transparent" && !/rgba\(.*,\s*0\)$/.test(c)) wash = c;
-    }
-    el.style.setProperty("--mplens-top", top + "px");
-    el.style.setProperty("--mplens-wash", wash || getComputedStyle(document.body).backgroundColor || "#fff");
-  }
-  addEventListener("resize", () => pin());
   function place() {
     const rows = [...document.querySelectorAll(".mplens-row")];
     if (!rows.length) return el.isConnected;
@@ -588,7 +552,6 @@
       top.prepend(el);
     }
     if (hid) root.classList.add("mplens-picks-ready");
-    pin();
     placedTop = top;
     if (feedRoot !== top) {
       if (feedRoot) feedRoot.classList.remove("mplens-fb-feed");

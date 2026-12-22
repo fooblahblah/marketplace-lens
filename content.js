@@ -32,7 +32,7 @@
     showBadge: true,
     radiusEnabled: false,
     radiusMiles: 25,
-    recency: 0,            // 0=any, else daysSinceListed (1/7/30)
+    recency: 0,            // 0=any, else days (1/7/30, or hours as a fraction: 1/24, 4/24…); Facebook gets whole days (fbDays)
     localPickupOnly: false,
     steerFb: false,        // best-effort: push center lat/long/radius into FB URL
     tidyGrid: true,        // collapse layout gaps left by hidden cards
@@ -516,7 +516,7 @@
         // "Suggested" with a date limit gave 15 listings a search and no
         // second page (Dec 22 2026): the limit goes only when the owner set
         // one ("Listed within"). Newest first always has one.
-        days: settings.recency || (sort === "suggested" ? null : 7) }) }));
+        days: fbDays() || (sort === "suggested" ? null : 7) }) }));
     });
   }
 
@@ -1213,15 +1213,18 @@
     return !blocked.some((b) => p.includes(b));
   }
 
+  // "Listed within" as Facebook takes it: whole days. Hours (a fraction of
+  // a day) ask Facebook for a day; evaluateRules cuts the listings to the hour.
+  function fbDays() { return settings.recency ? Math.ceil(settings.recency) : 0; }
   // is our recency param actually present in the current URL right now?
   function recencyActive() {
     const v = new URL(location.href).searchParams.get("daysSinceListed");
-    return settings.recency ? v === String(settings.recency) : false;
+    return settings.recency ? v === String(fbDays()) : false;
   }
 
   function desiredParams() {
     const p = {
-      daysSinceListed: settings.recency ? String(settings.recency) : null,
+      daysSinceListed: settings.recency ? String(fbDays()) : null,
       deliveryMethod: settings.localPickupOnly ? "local_pick_up" : null,
       minPrice: settings.priceMin != null ? String(settings.priceMin) : null,
       maxPrice: settings.priceMax != null ? String(settings.priceMax) : null,
@@ -2220,6 +2223,9 @@
       '<svg class="mplens-mark" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"></circle><line x1="15.5" y1="15.5" x2="21" y2="21"></line></svg><span class="mplens-count"></span>' +
       // all filtering on/off from the page (the switch at the top of the
       // settings): quick to compare with Facebook as it is
+      // My picks | Today's picks on the home page (picks.js: setPillPicks)
+      '<span class="mplens-picks-pill" role="tablist" hidden><span role="tab" data-picks="mine" title="Listings from your own searches (My searches in the settings), with your filters">My picks</span>' +
+      '<span role="tab" data-picks="fb" title="Facebook\'s own feed">Today\'s</span></span>' +
       '<span class="mplens-onoff" role="switch" title="Turn Marketplace Lens off (Facebook as it is) or on"><span></span></span>';
     countEl = launcherEl.querySelector(".mplens-count");
 
@@ -2243,6 +2249,11 @@
       launcherPressed = null;
       if (target.closest(".mplens-onoff")) {
         chrome.storage.sync.set({ enabled: !settings.enabled });
+        return;
+      }
+      const pick = target.closest("[data-picks]");
+      if (pick) {
+        if (pillPicks) pillPicks.choose(pick.dataset.picks === "mine");
         return;
       }
       const onCount = target.closest(".mplens-count") &&
@@ -2279,6 +2290,9 @@
     if (!launcherEl) return;
     launcherEl.classList.toggle("mplens-off", !settings.enabled);
     launcherEl.querySelector(".mplens-onoff").setAttribute("aria-checked", String(!!settings.enabled));
+    const picksPill = launcherEl.querySelector(".mplens-picks-pill");
+    picksPill.hidden = !(settings.enabled && pillPicks);
+    for (const t of picksPill.children) t.setAttribute("aria-selected", String(!!pillPicks && pillPicks.on === (t.dataset.picks === "mine")));
     if (hiddenPanelEl.classList.contains("open")) renderHiddenPanel();
     // My picks showing (picks.js): what it left out, not Facebook's hidden grid
     const n = !settings.enabled ? 0 : pillCounts ? pillCounts.hidden : document.querySelectorAll(HIDDEN_SEL).length;
@@ -2304,7 +2318,7 @@
     if (!settings.showBadge) { countEl.textContent = "Filters"; return; }
     const parts = [];
     if (settings.radiusEnabled && center) parts.push(`≤${settings.radiusMiles}mi`);
-    if (settings.recency) parts.push(settings.recency === 1 ? "24h" : `${settings.recency}d`);
+    if (settings.recency) parts.push(settings.recency <= 1 ? `${Math.round(settings.recency * 24)}h` : `${settings.recency}d`);
     const suffix = parts.length ? " · " + parts.join(" · ") : "";
     const fresh = pillCounts && pillCounts.fresh ? `${pillCounts.fresh} new · ` : "";
     countEl.textContent = `${fresh}${n} hidden${suffix}`;
@@ -2317,6 +2331,7 @@
   // My picks (picks.js) lists what it left out instead, and counts for the pill
   let hiddenSource = null;                 // () => [{ id, title, price, reason, thumb, show() }]
   let pillCounts = null;                   // { fresh, hidden }
+  let pillPicks = null;           // My picks' switch in the pill (setPillPicks)
 
   function describeHidden(cell) {
     const anchor = cell.matches(ITEM_SEL) ? cell : cell.querySelector(ITEM_SEL);
@@ -2813,6 +2828,12 @@
     // while set, the hidden list shows fn()'s items and the pill these counts
     setHiddenSource(fn) { hiddenSource = fn || null; scheduleBadge(); },
     setPillCounts(c) { pillCounts = c || null; scheduleBadge(); },
+    // the switch My picks | Today's picks in the pill: {on, choose(mine)} on the home page, else null
+    setPillPicks(p) {
+      const was = pillPicks;
+      pillPicks = p || null;
+      if (!was !== !pillPicks || (was && pillPicks && was.on !== pillPicks.on)) scheduleBadge();
+    },
     // Facebook's own grid hidden: its load marker is no longer drawn closer;
     // shown again: everything is laid out afresh
     pauseFeed(on) {

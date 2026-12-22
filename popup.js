@@ -493,7 +493,8 @@ function syncRadiusBody() {
 // here (they only work on FB search & category pages, not the home feed).
 function refreshRecencyStatus() {
   const st = $("recencyStatus");
-  const labels = { "0": "any time", "1": "last 24h", "7": "last 7 days", "30": "last 30 days" };
+  const labels = { "0": "any time", "0.041666666666666664": "last hour", "0.16666666666666666": "last 4h", "0.3333333333333333": "last 8h",
+                   "0.5": "last 12h", "1": "last 24h", "7": "last 7 days", "30": "last 30 days" };
   try {
     chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
       const tab = tabs && tabs[0];

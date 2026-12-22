@@ -50,6 +50,13 @@ try {
   s = await b.ev(STATES, page.sessionId);
   check(shown(s) === "7001 7005 7006", `last 24h: 3h, 20m and the undated one (${shown(s)})`);
 
+  // hours: Facebook takes whole days, so it is asked for one; the hour is ours
+  await b.ev(`chrome.storage.sync.set({ recency: 1 / 24 })`, pop.sessionId);
+  await sleep(11000);
+  s = await b.ev(STATES, page.sessionId);
+  const href = await b.ev("location.href", page.sessionId);
+  check(shown(s) === "7005 7006" && /daysSinceListed=1(&|$)/.test(href), `last hour: 20m and the undated one; Facebook asked for a day (${shown(s)}; ${href.replace(/^.*\?/, "?")})`);
+
   await b.ev(`chrome.storage.sync.set({ recency: 0 })`, pop.sessionId);
   await sleep(4000);
   s = await b.ev(STATES, page.sessionId);

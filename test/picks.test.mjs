@@ -29,8 +29,9 @@ try {
   const close = (page) => b.send("Target.closeTarget", { targetId: page.targetId });
   const ids = (page) => b.ev(`[...document.querySelectorAll("#mplens-picks .mplens-pick")].map((c) => c.dataset.id)`, page.sessionId);
   const text = (page, sel) => b.ev(`(document.querySelector(${JSON.stringify(sel)}) || {}).textContent ?? null`, page.sessionId);
-  const tab = (page, name) => b.ev(`[...document.querySelectorAll("#mplens-picks [role=tab]")].find((t) => t.textContent === ${JSON.stringify(name)}).click()`, page.sessionId);
-  const selected = (page) => text(page, "#mplens-picks [role=tab][aria-selected=true]");
+  // the switch is in the pill: "My picks" | "Today's"
+  const tab = (page, name) => b.ev(`document.querySelector('#mplens-launcher [data-picks="${name === "My picks" ? "mine" : "fb"}"]').click()`, page.sessionId);
+  const selected = async (page) => { const t = await text(page, "#mplens-launcher .mplens-picks-pill:not([hidden]) [aria-selected=true]"); return t === "Today's" ? "Today's picks" : t; };
   const fbShown = (page) => b.ev(`!!document.querySelector('a[href*="/marketplace/item/8001"]') && document.querySelector('a[href*="/marketplace/item/8001"]').checkVisibility()`, page.sessionId);
   const sentSince = (n) => server.searches.slice(n).map((x) => x.query).sort().join(", ");
 
@@ -38,6 +39,9 @@ try {
   let page = await b.open(server.url("fresh-search") + "?query=dirt+bike");
   await sleep(2000);
   check((await local("freshRecipe")) !== null, "a search page taught the recipe");
+  await sleep(500);
+  check((await b.ev(`(() => { const p = document.querySelector("#mplens-launcher .mplens-picks-pill"); return !!document.querySelector("#mplens-launcher") && (!p || p.hidden); })()`, page.sessionId)) === true,
+        "on a search page the pill has no My picks switch");
   await close(page);
 
   // --- the first time: the switch is there, on Today's picks; nothing is asked ---

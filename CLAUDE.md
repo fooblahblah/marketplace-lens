@@ -88,8 +88,8 @@ the features; this file is the working context.
   extension's time per listing from 1.7-1.9 ms to 1.0-1.2 ms (Dec 22 2026).
 - **My picks** (`picks.js`, `picks-pool.js`, `fresh-request.js`; spec and
   plan in `docs/superpowers/`, 2026-12-22-fresh-feed): on the home page
-  (`/marketplace`, `/marketplace/`, no `query`) a switch `My picks | Today's
-  picks` above Facebook's grid (storage.local `picksOn`). My picks asks
+  (`/marketplace`, `/marketplace/`, no `query`) a switch `My picks | Today's`
+  in the pill (storage.local `picksOn`). My picks asks
   Facebook one search per line of `mySearches`, all at once, in Facebook's
   "Suggested" order (the first page; scrolling near the end asks each
   search's next page, like Facebook's own feed), pools
@@ -182,11 +182,14 @@ the features; this file is the working context.
     unless `#mplens-picks` is in the page: it is placed by Facebook's rows
     (`place`, told of each new row after the row has its class), and a
     feed drawn late as one container once left the page blank.
-  - The bar (switch, status, Check again) stays on screen under
-    Facebook's top bar (`pin`: the bottom of whatever is fixed at the top
-    of the window, and the page's own background, as CSS variables; sticky
-    in content.css; on Today's picks `#mplens-picks` itself sticks). It
-    used to scroll away with the cards (owner, Dec 22 2026).
+  - The switch is in the pill (`core.setPillPicks({on, choose})` from
+    `render`, null off the home page; content.js draws it and handles its
+    clicks: the pill captures the pointer for dragging, so clicks inside it
+    arrive at the pill). Above the listings scrolled away; a pinned bar was
+    tried and dropped (Dec 22 2026): CSS sticky stuck to a container of
+    Facebook's page that clips, 48px down over the first row, never to the
+    window. The bar above the grid holds the status and Check again; on
+    Today's picks `#mplens-picks` isn't shown at all.
   - The pill and the hidden list are My picks' while it shows
     (`setPillCounts`, `setHiddenSource`: "n new · m hidden", each left-out
     listing with its reason, Show / Always). × = `core.dismiss` (same
@@ -206,7 +209,9 @@ the features; this file is the working context.
   and passes `{id: time}` as JSON text in "mplens-dates" (event detail objects
   don't cross worlds). `content.js` draws `.mplens-age` at the photo's top
   right (`test/dates.test.mjs`; probe: `lab/listing-fields-probe.js`).
-  "Listed within" (`recency`) uses them too: Facebook ignores
+  "Listed within" (`recency`, days; 1/4/8/12 hours are stored as fractions
+  of a day, and Facebook, which takes whole days, is asked for `fbDays()`
+  = rounded up) uses them too: Facebook ignores
   `daysSinceListed` on Today's picks (Dec 22 2026: `?daysSinceListed=1`
   showed listings 13d-5mo old), so `evaluate` hides older ones itself
   ("age"). Facebook draws listings as its answer streams in, and the dates
