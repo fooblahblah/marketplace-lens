@@ -83,10 +83,19 @@ the features; this file is the working context.
 - Listing dates: Facebook's data has `creation_time` (Unix s) on every listing
   (cards don't show it). `page-hooks.js` reads it from the page's embedded JSON
   `<script>`s (watched only until 5 s after load) and from GraphQL answers
-  containing "creation_time", while `showDates` is on ("mplens-dates-on"),
+  containing "creation_time", while `showDates` or `recency` is on ("mplens-dates-on"),
   and passes `{id: time}` as JSON text in "mplens-dates" (event detail objects
   don't cross worlds). `content.js` draws `.mplens-age` at the photo's top
   right (`test/dates.test.mjs`; probe: `lab/listing-fields-probe.js`).
+  "Listed within" (`recency`) uses them too: Facebook ignores
+  `daysSinceListed` on Today's picks (Dec 22 2026: `?daysSinceListed=1`
+  showed listings 13d-5mo old), so `evaluate` hides older ones itself
+  ("age"); a card drawn before its date is checked again when it arrives;
+  no date: shown (`test/recency.test.mjs`).
+- The settings' image status line scrolls itself into view only for an
+  answer to a click (Test, turning the filter on): the quiet check on
+  opening (and its 1.5 s polls while a model downloads) made the panel open
+  scrolled down (`test/settings-scroll.test.mjs`).
 - `background.js`: geocoding (open-meteo, zippopotam), and image requests
   (messages to the offscreen page). Failure codes shown to the user:
   no-access, no-gpu, no-gpu-memory, no-runtime, loading, slow, error. Facebook's photo host
@@ -166,7 +175,7 @@ the features; this file is the working context.
 Headless Chrome over CDP (`test/cdp.mjs`, no dependencies), with an HTTPS mock
 of www.facebook.com and of Facebook's photo host (`test/mock-server.mjs`,
 `test/pages/*.html`). Run with node, e.g. `node test/holes.test.mjs`.
-- `holes`, `partial-row`, `load-marker`, `lookahead`, `load-cycles`, `idle`, `dates`, `pending-holes`, `layout-heal`, `sort`, `onoff`, `settings-sync`, `repeats`, `launcher-drag`, `widget-away`, `marketplace-address`,
+- `holes`, `partial-row`, `load-marker`, `lookahead`, `load-cycles`, `idle`, `dates`, `recency`, `settings-scroll`, `pending-holes`, `layout-heal`, `sort`, `onoff`, `settings-sync`, `repeats`, `launcher-drag`, `widget-away`, `marketplace-address`,
   `engine-start`, `engine`, `engine-loading` (the last two need `vendor/` and
   `lab/photos/`, WebGPU flags below, and download the 372 MB model each run),
   `engine-gpu-memory` (WebGPU, `vendor/`, the model; simulates the graphics

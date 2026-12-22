@@ -388,11 +388,15 @@ function refreshLearned() {
   });
 }
 
-function setImageStatus(text, kind) {
+// reveal: bring the line into view, only for an answer to a click (Test,
+// turning the filter on). The quiet check on opening used to scroll too, so
+// the settings opened scrolled to wherever this line was
+// (test/settings-scroll.test.mjs).
+function setImageStatus(text, kind, reveal = true) {
   const st = $("imageStatus");
   st.className = "center-status" + (kind ? " " + kind : "");
   st.textContent = text;
-  st.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  if (reveal) st.scrollIntoView({ block: "nearest", behavior: "smooth" });
 }
 
 // Facebook's photos are a required permission (manifest), so this only asks
@@ -445,10 +449,10 @@ function quietImageCheck() {
     if (!s.imageFilter) return;
     chrome.runtime.sendMessage({ type: "imageHealth" }, (r) => {
       if (chrome.runtime.lastError || !r) return;
-      if (r.error) setImageStatus(`⚠ not working: ${r.error}` + (SERVICE_HINTS[r.code] ? ` (${SERVICE_HINTS[r.code]})` : ""), "err");
-      else if (r.state === "loading") setImageStatus(`loading the image model: ${r.progress}%…`);
-      else if (r.state !== "ready") setImageStatus(`${r.device} · the model loads when Marketplace needs it (or click Test) · ${textPart(r)}`);
-      else setImageStatus(healthLine(r), "ok");
+      if (r.error) setImageStatus(`⚠ not working: ${r.error}` + (SERVICE_HINTS[r.code] ? ` (${SERVICE_HINTS[r.code]})` : ""), "err", false);
+      else if (r.state === "loading") setImageStatus(`loading the image model: ${r.progress}%…`, "", false);
+      else if (r.state !== "ready") setImageStatus(`${r.device} · the model loads when Marketplace needs it (or click Test) · ${textPart(r)}`, "", false);
+      else setImageStatus(healthLine(r), "ok", false);
       clearTimeout(quietPoll);
       if (!testPoll && (r.state === "loading" || (r.text && r.text.state === "loading"))) quietPoll = setTimeout(quietImageCheck, 1500);
     });

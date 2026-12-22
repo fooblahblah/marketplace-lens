@@ -69,7 +69,7 @@
   const RULE_KEYS = [
     "locationAllow", "locationBlock", "keywordsExclude", "keywordsInclude",
     "priceMin", "priceMax", "hideUnknownLocation", "hideShipped", "radiusEnabled", "radiusMiles",
-    "hideSponsored"
+    "hideSponsored", "recency"
   ];
   const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
   const CACHE_MAX = 5000;
@@ -447,12 +447,16 @@
     root.classList.toggle("mplens-gate", !!settings.enabled);
     root.classList.toggle("mplens-dismiss-on", !!(settings.enabled && settings.showDismiss));
     const dates = !!(settings.enabled && settings.showDates);
-    if (root.classList.contains("mplens-dates-on") !== dates || datesAsked === null) {
+    if (root.classList.contains("mplens-dates-on") !== dates) {
       root.classList.toggle("mplens-dates-on", dates);
-      // page-hooks.js reads the dates from Facebook's data only while on
-      document.dispatchEvent(new CustomEvent(dates ? "mplens-dates-on" : "mplens-dates-off"));
-      datesAsked = dates;
       if (dates) refreshAllDates();
+    }
+    // page-hooks.js reads the dates from Facebook's data only while asked:
+    // for the labels, and for "Listed within" (see evaluate)
+    const want = !!(settings.enabled && (settings.showDates || settings.recency));
+    if (datesAsked !== want) {
+      document.dispatchEvent(new CustomEvent(want ? "mplens-dates-on" : "mplens-dates-off"));
+      datesAsked = want;
     }
   }
 
@@ -469,14 +473,19 @@
     for (const [id, t] of Object.entries(got)) {
       if (listedAt.get(id) !== t) { listedAt.set(id, t); fresh.push(id); }
     }
-    // cards drawn before their dates arrived
-    if (!ready || !settings.showDates) return;
+    // cards drawn before their dates arrived: with "Listed within" they're
+    // checked again (which labels the ones still shown), else just labelled
+    if (!ready) return;
+    const recheck = [];
     for (const id of fresh) {
       for (const a of document.querySelectorAll(`a[href*="/marketplace/item/${id}"]`)) {
+        if (settings.recency) { if (a.dataset.mplens !== "hide") recheck.push(a); continue; }
+        if (!settings.showDates) continue;
         const c = cellFor(a);
         if (!c.fallback && a.dataset.mplens === "show") ensureDate(c.cell, id);
       }
     }
+    if (recheck.length) processAnchors(recheck);
   });
   function ageLabel(t) {
     const d = Math.max(0, Date.now() / 1000 - t);
@@ -650,7 +659,7 @@
   // -> {hide, pending?, cacheable?}. cacheable = safe to remember by listing ID:
   // only decisions made from a fully rendered card (location and price read),
   // never "no readable location", which may just mean the text hadn't loaded.
-  function evaluate(d) {
+  function evaluate(d, id) {
     const loc = (d.location || "").toLowerCase();
     const complete = !!d.location && d.price !== null;
     const hide = (cacheable, reason) => ({ hide: true, cacheable: cacheable && complete, reason });
@@ -679,6 +688,14 @@
     if (d.price !== null) {
       if (settings.priceMin != null && d.price < settings.priceMin) return hide(true, "price");
       if (settings.priceMax != null && d.price > settings.priceMax) return hide(true, "price");
+    }
+
+    // "Listed within": Facebook ignores daysSinceListed on Today's picks, so
+    // it's checked here too. No date known (yet): shown, and checked again
+    // when it arrives (the "mplens-dates" listener)
+    if (settings.recency && id) {
+      const t = listedAt.get(id);
+      if (t != null && Date.now() / 1000 - t > settings.recency * 86400) return hide(true, "age");
     }
 
     // radius last, so cards the cheaper rules already reject cost no lookups
@@ -728,7 +745,7 @@
     const d = parseCard(anchor, cell);
     if (!d) return UNRENDERED;
     if (settings.hideRepeats && isRepeat(firstByText, repeatText(d), anchor)) return { hide: true, reason: "repeat" };
-    const r = evaluate(d);
+    const r = evaluate(d, id);
     if (r.hide && r.cacheable && id) rememberRejection(id);
     if (r.hide) return r;
     // still looking up the city: check the photo meanwhile, so the card isn't
@@ -1209,7 +1226,7 @@
     "dismissed": "dismissed", "remembered": "filtered", "no-location": "no city / group post",
     "shipped": "ships to you",
     "location-block": "location", "location-allow": "location", "keyword-exclude": "keyword",
-    "keyword-include": "keyword", "price": "price", "radius": "distance",
+    "keyword-include": "keyword", "price": "price", "age": "listed too long ago", "radius": "distance",
     "geocode-miss": "unknown place", "sponsored": "ad", "ad": "ad",
     "image-match": "photo match", "image-similar": "like one you dismissed",
     "repeat": "repeat of a listing above",
