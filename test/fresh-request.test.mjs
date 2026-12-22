@@ -135,6 +135,12 @@ try {
     JSON.stringify({ label: "x", path: ["marketplace_search", "feed_units"], data: { page_info: { end_cursor: "c2", has_next_page: true } } }) + "\n" +
     JSON.stringify({ data: { other: { page_info: { end_cursor: null, has_next_page: false } } } }));
   check(deferred.endCursor === "c2" && deferred.hasNext === true, `the results' page_info sent later by path (${deferred.endCursor}, ${deferred.hasNext})`);
+  // the results' page_info sent later, after another one inside a listing
+  const later = F.readAnswer(JSON.stringify({ data: { marketplace_search: { feed_units: { edges: [{ node: { listing: listing(1, {
+      photos: { page_info: { end_cursor: null, has_next_page: false } } }) } }] } } } }) + "\n" +
+    JSON.stringify({ label: "x", path: ["marketplace_search", "feed_units"], data: { page_info: { end_cursor: "c3", has_next_page: true } } }));
+  check(later.endCursor === "c3" && later.hasNext === true && later.pageInfos.find((p) => p.used).where === "results, sent later",
+        `the results' page_info sent later wins over one inside a listing sent first (${later.endCursor}, ${later.hasNext}; ${JSON.stringify(later.pageInfos)})`);
   check(Array.isArray(nested.pageInfos) && nested.pageInfos.length === 3 && nested.pageInfos[0].used, `every page_info seen is listed for the debug report (${JSON.stringify(nested.pageInfos)})`);
   // what a request asked, for the debug report: no place
   const shape = F.shapeOf(JSON.stringify({ count: 24, cursor: "abcdef", params: { bqf: { query: "dirt bike" },

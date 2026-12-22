@@ -661,6 +661,31 @@
       }),
       drawn: r.cards, leftOut: left, unchecked: gridEl.querySelectorAll(".mplens-pick[data-unchecked]").length,
       searchWords: r.words, retry: r.retry, days: r.days, loads: r.loads, dry: r.dry,
+      // what is still drawn below My picks: large boxes, outermost only (no
+      // text of the page; Facebook's own labels such as "Loading...")
+      below: (() => {
+        if (!el.isConnected) return null;
+        const end = el.getBoundingClientRect().bottom, out = [], chain = [];
+        for (let n = el; n; n = n.parentElement) chain.push(n);
+        const look = (n) => {
+          for (const k of n.children) {
+            if (k === el || out.length >= 8) continue;
+            const b = k.getBoundingClientRect();
+            if (!b.width || !b.height || b.bottom <= end) { if (k.contains(el) || b.bottom > end) look(k); continue; }
+            if (b.top < end - 4) { look(k); continue; }
+            if (b.width < 200 || b.height < 40 || !k.checkVisibility()) continue;
+            const attrs = {};
+            for (const a of k.attributes) if (/^(role|aria-label|aria-busy|data-visualcompletion|data-pagelet|data-testid)$/.test(a.name)) attrs[a.name] = a.value.slice(0, 40);
+            const common = chain.find((c) => c.contains(k));
+            out.push({ tag: k.tagName, attrs, box: [Math.round(b.left), Math.round(b.top - end), Math.round(b.width), Math.round(b.height)],
+                       levelsUpFromPicks: chain.indexOf(common), text: (k.innerText || "").trim().length,
+                       links: k.querySelectorAll("a[href]").length, imgs: k.querySelectorAll("img, svg, video").length,
+                       loadingInside: k.querySelectorAll('[data-visualcompletion="loading-state"], [role="progressbar"]').length });
+          }
+        };
+        look(document.body);
+        return out;
+      })(),
       // where this sits in Facebook's page (no text of the page)
       place: placeInfo && { ...placeInfo, inPage: el.isConnected, first: !!feedRoot && feedRoot.firstElementChild === el,
         children: feedRoot ? [...feedRoot.children].slice(0, 12).map((k) => ({

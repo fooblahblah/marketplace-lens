@@ -164,16 +164,16 @@ try {
     page = await b.open(HOME + "&frame=" + frame);
     await sleep(4000);
     const look = () => b.ev(`(() => { const q = (s) => document.querySelector(s), vis = (s) => !!q(s) && q(s).checkVisibility(), box = (s) => q(s).getBoundingClientRect();
-      return { head: vis("#fbhead"), skel: vis("#skel"), next: vis("#nextskel"), loc: vis("#loc"), rail: vis("#rail"), bar: vis("#bar"), fbCard: vis('a[href*="/marketplace/item/8001"]'),
+      return { head: vis("#fbhead"), skel: vis("#skel"), next: vis("#nextskel"), fbskel: vis("#fbskel"), loc: vis("#loc"), rail: vis("#rail"), bar: vis("#bar"), fbCard: vis('a[href*="/marketplace/item/8001"]'),
                left: Math.round(box("#mplens-picks").left), railRight: Math.round(box("#rail").right), bottom: Math.round(box("#mplens-picks").bottom), headTop: Math.round(box("#fbhead").top),
                cards: document.querySelectorAll("#mplens-picks .mplens-pick").length }; })()`, page.sessionId);
     let seen = await look();
-    check(seen.cards === 29 && !seen.head && !seen.skel && !seen.next && !seen.fbCard && seen.rail && seen.bar && seen.loc && seen.left >= seen.railRight,
+    check(seen.cards === 29 && !seen.head && !seen.skel && !seen.next && !seen.fbskel && !seen.fbCard && seen.rail && seen.bar && seen.loc && seen.left >= seen.railRight,
           `page with a rail, a heading and loading tiles (${frame === "1" ? "marked as navigation" : "nothing marked"}): only the feed's column is replaced (${JSON.stringify(seen)})`);
     await b.ev(`[...document.querySelectorAll("#mplens-picks [role=tab]")].find((t) => t.textContent === "Today's picks").click()`, page.sessionId);
     await sleep(800);
     seen = await look();
-    check(seen.head && seen.skel && seen.next && seen.fbCard && seen.rail && seen.left >= seen.railRight && seen.bottom <= seen.headTop,
+    check(seen.head && seen.skel && seen.next && seen.fbskel && seen.fbCard && seen.rail && seen.left >= seen.railRight && seen.bottom <= seen.headTop,
           `…and Today's picks is whole again, the switch above its heading (${JSON.stringify(seen)})`);
     await b.ev(`[...document.querySelectorAll("#mplens-picks [role=tab]")].find((t) => t.textContent === "My picks").click()`, page.sessionId);
     await sleep(500);

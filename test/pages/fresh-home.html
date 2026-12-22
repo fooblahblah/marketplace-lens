@@ -17,14 +17,15 @@
      same with nothing marked as navigation (no roles, no search box). In
      both, the column also holds a location filter above (with a hidden
      input) and, after the feed's own section, a loading skeleton of the
-     next one (no text, no links). -->
+     next one (no text, no links); and outside the page's columns another
+     skeleton marked as Facebook marks them (data-visualcompletion). -->
 <html><head><meta charset="utf-8"><style>
 body { margin: 0; font: 14px sans-serif } #feed { width: 1282px }
 .row { display: flex; flex-wrap: wrap; margin: -4px }
 .c { flex: 1 1 0px; min-width: 242px; max-width: 381px; padding: 0 4px; display: flex; flex-direction: column }
 .c .img { height: 300px; background: #ccc } .c a > div { display: block }
 #page { display: flex } #rail { flex: none; width: 300px; min-height: 400px } #col { flex: 1 1 0; min-width: 0; padding: 0 16px }
-.framed #feed { width: auto } #skel div { height: 200px; background: #888; margin: 8px 0 }
+.framed #feed { width: auto } #skel div, #fbskel div { height: 200px; background: #888; margin: 8px 0 }
 </style></head><body><div id="feed"></div>
 <script>
 {
@@ -38,7 +39,8 @@ body { margin: 0; font: 14px sans-serif } #feed { width: 1282px }
        <div id="page"><div id="rail"${plain ? "" : ' role="navigation"'}><a href="/marketplace/">Browse all</a></div>
        <div id="col"><div id="loc"><input type="hidden" value="x"><span>Denver · 40 mi</span></div>
          <div id="inner"><div id="fbhead"><h2>Today's picks</h2></div><div id="skel"><div></div><div></div></div></div>
-         <div id="nextskel"><div></div><div></div></div></div></div>`);
+         <div id="nextskel"><div></div><div></div></div></div></div>
+       <div id="fbskel" data-visualcompletion="loading-state" role="progressbar" aria-label="Loading..."><div></div><div></div></div>`);
     document.getElementById("fbhead").after(feed);
   }
 }

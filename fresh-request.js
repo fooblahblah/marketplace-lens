@@ -114,20 +114,22 @@
       const n = e && e.node;
       return !!n && (isListing(n) || isListing(n.listing) || Object.values(n).some(isListing));
     });
-    const walk = (v, docPath, depth) => {
+    // path: where v sits in the answer's data ("marketplace_search.feed_units"),
+    // a later part's own path included
+    const walk = (v, path) => {
       if (!v || typeof v !== "object") return;
-      if (Array.isArray(v)) { for (const x of v) walk(x, docPath, depth + 1); return; }
+      if (Array.isArray(v)) { for (const x of v) walk(x, path + ".#"); return; }
       if (isListing(v)) {
         const have = raw.get(v.id);
         if (!have) raw.set(v.id, { ...v });
         else for (const k in v) if (have[k] == null) have[k] = v[k];
       }
       if (v.page_info && typeof v.page_info === "object" && pageInfos.length < 20) {
-        const where = holdsListings(v.edges) ? "results" : depth === 1 && /feed_units$/.test(docPath) ? "results, sent later" : "other";
+        const where = holdsListings(v.edges) ? "results" : /(^|\.)feed_units$/.test(path) ? "results, sent later" : "other";
         pageInfos.push({ where, hasNext: !!v.page_info.has_next_page,
                          cursor: typeof v.page_info.end_cursor === "string" ? v.page_info.end_cursor : null });
       }
-      for (const k in v) walk(v[k], docPath, depth + 1);
+      for (const k in v) walk(v[k], path ? path + "." + k : k);
     };
     for (const line of String(text || "").split("\n")) {
       const s = line.replace(/^for \(;;\);/, "").trim();
@@ -140,8 +142,8 @@
       else if (doc.data && typeof doc.data === "object") answered = true;
       // a later part of an answer says where its data goes
       const docPath = Array.isArray(doc.path) ? doc.path.join(".") : "";
-      if (doc.data) walk(doc.data, docPath, 0);
-      for (const k in doc) if (k !== "data") walk(doc[k], "", 1);
+      if (doc.data) walk(doc.data, docPath);
+      for (const k in doc) if (k !== "data") walk(doc[k], "?" + k);
     }
     const use = pageInfos.find((p) => p.where !== "other") || pageInfos[0] || null;
     if (use) use.used = true;

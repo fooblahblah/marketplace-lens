@@ -387,6 +387,8 @@ html .mplens-ghost.mplens-filler > * { visibility: hidden !important; }
 html.mplens-picks-on.mplens-picks-ready .mplens-row,
 html.mplens-picks-on.mplens-picks-ready [data-mplens-sentinel],
 html.mplens-picks-on.mplens-picks-ready .mplens-fb-feed > :not(#mplens-picks),
+/* Facebook marks its loading placeholders so; outside dialogs they're its feed's */
+html.mplens-picks-on.mplens-picks-ready [data-visualcompletion="loading-state"]:not([role="dialog"] *):not(#mplens-picks *),
 html.mplens-picks-on.mplens-picks-ready .mplens-fb-path ~ :not(script, style):not(:has(a[href], img, video, input, textarea, select, button,
   [role="navigation"], [role="banner"], [role="search"], [role="dialog"], [role="complementary"])) { display: none !important; }
 #mplens-picks {

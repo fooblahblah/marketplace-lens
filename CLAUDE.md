@@ -173,6 +173,11 @@ the features; this file is the working context.
     of the column and of its ancestors up to `role="main"`
     (`.mplens-fb-path ~ …`) are hidden too if they hold no link, picture
     or control: Facebook's loading skeleton of its next section sat there.
+    Also hidden: `[data-visualcompletion="loading-state"]` outside dialogs
+    (how Facebook marks loading placeholders, as far as known; the
+    skeleton still showed on the real page after the sibling rule). The
+    report's `picks.below` lists large boxes still drawn below My picks
+    (attributes, size, how many levels up they meet it).
     None of this
     unless `#mplens-picks` is in the page: it is placed by Facebook's rows
     (`place`, told of each new row after the row has its class), and a
@@ -428,7 +433,10 @@ also saves a structure report to `chrome.storage.local` (`debugReport`).
   picks (the spec's Design; price bands reach past the ~100-result cap).
 - Why My picks' "Suggested" paging stopped after 2-3 pages (Dec 22 2026)
   while Facebook's own search page goes on: `readAnswer` used to take the
-  last `page_info` anywhere in an answer (now: the results' own). If it
+  last `page_info` anywhere in an answer (now: the results' own, by its
+  path ending in `feed_units`; a first fix judged a later part's path by
+  depth, misfiled the results' marker and fell back to one inside a
+  listing: one page only). If it
   still stops, compare the debug report's `picks.searches[].morePages`
   (`pageInfos`, `sent`) with `fresh.facebooksOwnSearch` (Facebook's own
   search page's requests, recorded as the owner scrolls one). The owner
