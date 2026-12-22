@@ -35,8 +35,11 @@
   // and is then drawn anyway, with a line saying so: an empty page would be
   // worse, and a drawn card is never taken away again.
   const PHOTO_WAIT_MS = 10000;
-  // "New since": listings posted after the last look. Opening My picks again
-  // within this long is the same look (a reload, a trip to a listing and back).
+  // "n new" in the pill: listings posted after the last look. Opening My
+  // picks again within this long is the same look (a reload, a trip to a
+  // listing and back). There is no line across the grid: with scroll
+  // loading each page is drawn below the last, and a line placed in a later
+  // page called months-old listings new (owner's screenshot, Dec 22 2026).
   const LOOK_KEEP_MS = 10 * 60 * 1000;
   // Each search word is a request to Facebook, all sent together: no more
   // than this many (the first ones in the list).
@@ -196,7 +199,7 @@
     const mark = again && run ? run.mark : look ? (now - look.t < LOOK_KEEP_MS ? look.mark ?? null : look.t) : null;
     const r = run = { id: ++runSeq, terms, pool: null, queue: [], next: 0, cards: 0, leftOut: [], repeats: new Set(),
                       ready: false, done: false, at: now, answers: [], problem: null,
-                      waitSince: 0, warm: 0, cleared: !again, mark, newDrawn: 0, sinceEl: null,
+                      waitSince: 0, warm: 0, cleared: !again, mark,
                       words: words.length, retry: false, moreBusy: false, dry: 0, drawnAtLoad: -1, loads: 0,
                       sig: judgeSig(), days: core.settings().recency || 0, stale: false };
     if (!again) gridEl.replaceChildren();
@@ -311,7 +314,7 @@
   // The filters changed: everything this run has is judged and drawn again.
   // (Cards move: like the full re-layout of Facebook's grid on a settings change.)
   function rejudge(r) {
-    r.next = 0; r.cards = 0; r.leftOut = []; r.repeats = new Set(); r.newDrawn = 0; r.sinceEl = null;
+    r.next = 0; r.cards = 0; r.leftOut = []; r.repeats = new Set();
     r.waitSince = 0; r.warm = 0; r.cleared = true;
     gridEl.replaceChildren();
     step(r);
@@ -322,11 +325,6 @@
     gridEl.replaceChildren();
   }
   const isNew = (r, l) => r.mark != null && l.t != null && l.t * 1000 > r.mark;
-  function stamp(ms) {
-    const d = new Date(ms), time = clock(ms);
-    return d.toDateString() === new Date().toDateString() ? time
-      : d.toLocaleDateString(undefined, { month: "short", day: "numeric" }) + ", " + time;
-  }
   // where a card goes that wasn't drawn in its turn (Show in the hidden
   // list, Undo): before the first drawn listing older than it
   function insertByDate(card, l, r) {
@@ -335,8 +333,7 @@
     if (!older) {
       const w = gridEl.querySelector(".mplens-pick-wait");
       if (w) w.before(card); else gridEl.append(card);
-    } else if (isNew(r, l) && older.previousElementSibling === r.sinceEl && r.sinceEl) r.sinceEl.before(card);
-    else older.before(card);
+    } else older.before(card);
   }
   function dismissCard(c) {
     const l = c && c.__l;
@@ -398,12 +395,6 @@
       if (key) r.repeats.add(key);
       clearOld(r);
       for (const w of gridEl.querySelectorAll(".mplens-pick-wait")) { onScreen.unobserve(w); w.remove(); }
-      // the first listing from before the last look: a line above it
-      if (isNew(r, l)) r.newDrawn++;
-      else if (r.mark != null && r.newDrawn && !r.sinceEl) {
-        r.sinceEl = mk("div", "mplens-picks-since", "\u2191 New since " + stamp(r.mark));
-        gridEl.append(r.sinceEl);
-      }
       const card = makeCard(l);
       card.__run = r.id;
       if (j.unchecked) card.dataset.unchecked = "1";

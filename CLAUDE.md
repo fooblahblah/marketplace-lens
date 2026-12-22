@@ -186,8 +186,11 @@ the features; this file is the working context.
     (`setPillCounts`, `setHiddenSource`: "n new · m hidden", each left-out
     listing with its reason, Show / Always). × = `core.dismiss` (same
     storage, photo example, Undo toast); Undo puts the card back.
-    "New since": storage.local `picksLook = {t, mark}`; opening again within
-    10 minutes keeps `mark`. A card is a `div[role=link]` (a click opens a
+    "n new" counts listings posted since the last look: storage.local
+    `picksLook = {t, mark}`; opening again within 10 minutes keeps `mark`.
+    No "New since" line across the grid: with scroll loading each page is
+    drawn below the last (newest first within itself), and the line landed
+    in a later page, calling months-old listings new (Dec 22 2026). A card is a `div[role=link]` (a click opens a
     new tab), never an `<a href=/marketplace/item/…>`: `content.js` would
     take that for one of Facebook's cards. Facebook's text goes in with
     `textContent`; photos only from `*.fbcdn.net` (`core.fbPhoto`).

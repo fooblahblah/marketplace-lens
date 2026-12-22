@@ -286,27 +286,25 @@ try {
   await store("local", { picksLook: { t: Date.now() - 2 * HOUR, mark: Date.now() - 5 * HOUR } });
   page = await b.open(HOME);
   await sleep(4000);
-  const since = () => b.ev(`(() => { const kids = [...document.querySelector("#mplens-picks .mplens-picks-grid").children];
-    const at = kids.findIndex((k) => k.classList.contains("mplens-picks-since"));
-    return { text: at < 0 ? null : kids[at].textContent, before: kids.slice(0, Math.max(at, 0)).map((k) => k.dataset.id), after: kids.slice(at + 1).filter((k) => k.dataset.id).map((k) => k.dataset.id) }; })()`, page.sessionId);
-  let sn = await since();
+  // no line across the grid (with scroll loading each page is drawn below
+  // the last, so a line placed in a later page called old listings new);
+  // the pill counts what's new
+  const noLine = () => b.ev(`!document.querySelector("#mplens-picks .mplens-picks-since")`, page.sessionId);
+  const newCount = async () => +(((await pill(page)) || "").match(/^(\d+) new/) || [0, -1])[1];
   check((await ids(page)).includes("7007") && !(await ids(page)).includes("7005"), "after a reload: the listing set to Always is drawn, the one only shown isn't");
-  check(sn.text && /New since \d/.test(sn.text) && sn.before.length === 9 && sn.before.every((id) => age(id) < 7200) && sn.after.every((id) => age(id) >= 7200),
-        `last looked 2 hours ago: a line after the listings posted since (${sn.text}; ${sn.before.length} above it)`);
-  check(/^9 new · 3 hidden/.test((await pill(page)) || ""), `the pill counts the new ones (${await pill(page)})`);
+  check(await noLine(), "last looked 2 hours ago: no line across the grid");
+  check(/^9 new · 3 hidden/.test((await pill(page)) || ""), `the pill counts the listings posted since (${await pill(page)})`);
   await close(page);
   page = await b.open(HOME);
   await sleep(4000);
-  sn = await since();
-  check(sn.before.length === 9, `looking again at once: still marked from the same moment (${sn.before.length})`);
+  check((await newCount()) === 9, `looking again at once: still counted from the same moment (${await pill(page)})`);
   await close(page);
   const look = await local("picksLook");
   await store("local", { picksLook: { t: Date.now() - 11 * 60000, mark: look.mark } });
   page = await b.open(HOME);
   await sleep(4000);
-  sn = await since();
   const look2 = await local("picksLook");
-  check(sn.before.join(" ") === "1001" && Math.abs(look2.mark - (Date.now() - 11 * 60000)) < 60000, `after more than ten minutes away: new since that visit (${sn.before.join(" ")}; ${sn.text})`);
+  check((await newCount()) === 1 && (await noLine()) && Math.abs(look2.mark - (Date.now() - 11 * 60000)) < 60000, `after more than ten minutes away: new since that visit (${await pill(page)})`);
 
   // --- Check again ---
   before = server.searches.length;
@@ -321,8 +319,7 @@ try {
   const least = await b.ev(`window.__watch.disconnect(); [window.__least, window.__samples]`, page.sessionId);
   check(sentSince(before) === "dirt bike, odd bike" && (await ids(page)).length === 22 && least[0] > 0 && least[1] > 0,
         `Check again asks each search once more; the page is never empty meanwhile (${sentSince(before)}; least ${least[0]} cards in ${least[1]} changes)`);
-  sn = await since();
-  check(sn.before.join(" ") === "1001", "and keeps what counts as new");
+  check((await newCount()) === 1, `and keeps what counts as new (${await pill(page)})`);
   await close(page);
   await b.ev(`chrome.storage.local.remove(["dismissed", "allowed"])`, pop.sessionId);
 
