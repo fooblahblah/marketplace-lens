@@ -608,7 +608,6 @@ async function score({ items, prompts = [], interests = [], avoid = [], neutral 
   const t0 = performance.now();
   await loadShipped();
   await openStore();
-  if (judge === "title" && interests.length) return scoreTitlesOnly(items, interests, avoid, t0);
   const vecs = await ensure(items, forced, notePage(from));
   const textVecs = prompts.length ? await embedTexts(prompts) : null;
   const neutralV = await neutralsFor(textVecs, neutral, meta.neutralOverlap);
@@ -662,22 +661,6 @@ async function score({ items, prompts = [], interests = [], avoid = [], neutral 
     }
   }
   return { results, ms: Math.round(performance.now() - t0), examples: ex.length };
-}
-
-// "title only": interests judged from titles alone. No photo is downloaded
-// or looked at, so the photo categories and "like a dismissed one" don't
-// apply. Waits for the text model like the photo model on first use.
-async function scoreTitlesOnly(items, interests, avoid, t0) {
-  const want = await embedTexts(interests);
-  const wantNeutral = await interestRivals(want, avoid, null);
-  const titled = items.filter((it) => (it.title || "").trim());
-  const tv = titled.length ? await embedTitles(titled.map((it) => it.title)) : [];
-  const byId = new Map(titled.map((it, k) => [it.id, tv[k]]));
-  const results = items.map((it) => {
-    const v = byId.get(it.id);
-    return v ? { id: it.id, titleShare: round4(blockShare(want, wantNeutral, v)[0]), titleModel: textChoice, titleOnly: true } : { id: it.id, titleOnly: true };
-  });
-  return { results, ms: Math.round(performance.now() - t0), examples: 0 };
 }
 
 async function addExamples({ items, label = "block", from = null }, forced) {

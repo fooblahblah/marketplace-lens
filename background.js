@@ -135,6 +135,8 @@ class ServiceError extends Error {
 // runs in this browser)
 chrome.runtime.onInstalled.addListener(() => {
   chrome.storage.sync.remove(["imageServer", "imageEngine", "sortNewest"]);   // sorting: Facebook's own "Sort by"
+  // "title only" was removed (Dec 22 2026: titles alone did poorly)
+  chrome.storage.sync.get("interestJudge").then((s) => { if (s.interestJudge === "title") chrome.storage.sync.set({ interestJudge: "photo" }); });
   chrome.storage.local.remove("imageToken");
 });
 

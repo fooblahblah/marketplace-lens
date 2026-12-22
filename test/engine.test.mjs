@@ -195,11 +195,11 @@ async function cards(b, sessionId) {
     check(tally(sc, "sofa", /not-interest/) + tally(sc, "house", /not-interest/) >= 5,
           `back on the feed: not-interests hidden again (${tally(sc, "sofa", /not-interest/) + tally(sc, "house", /not-interest/)} of 6)`);
 
-    // the title, judged with the photo ("photo and title", the default):
-    // clearly something else hides a listing whose photo passed; clearly an
-    // interest shows one whose photo didn't; a name the model doesn't know
-    // (Husqvarna) leaves it to the photo. (No car titles: these interests
-    // include "pickup truck or off-road vehicle".)
+    // the title, judged after the photo ("photo and title"): clearly
+    // something else hides a listing whose photo passed; a title never shows
+    // one whose photo didn't; a name the model doesn't know (Husqvarna)
+    // leaves it to the photo. (No car titles: these interests include
+    // "pickup truck or off-road vehicle".)
     const card = (id, photo, title) => `<div class="c"><a href="/marketplace/item/${id}/"><img src="https://scontent.xx.fbcdn.net/photos/${photo}.jpg" width="200" height="200"><div>$10</div><div>${title}</div><div>Denver, CO</div></a></div>`;
     const TITLE_CARDS = [["5000000000000001", "dirtbike-01", "Washer and dryer set"], ["5000000000000002", "dirtbike-01", "2023 Husqvarna 250"],
                          ["5000000000000003", "sofa-01", "Kids 20 inch bike"], ["5000000000000004", "dirtbike-02", "Leather sofa"]];
@@ -221,14 +221,11 @@ async function cards(b, sessionId) {
     check(/^hide not-interest-title/.test(tc[0]), "photo and title: a dirt bike photo titled as a washer and dryer is hidden by its title");
     check(/^show/.test(tc[1]), "photo and title: the same photo titled as a Husqvarna 250 is shown");
     check(/^hide not-interest\b(?!-title)/.test(tc[2]), "photo and title: a sofa photo titled as a kids' bike stays hidden (a title alone doesn't show it)");
-    // "title only": no photos looked at
+    // "photo only": titles ignored. "title" (title only, removed) saved
+    // from an older version counts as photo only.
     await b.ev(`chrome.storage.sync.set({ interestJudge: "title" })`, pop.sessionId);
     tc = await judged();
-    check(/^show/.test(tc[2]) && /^hide not-interest-title/.test(tc[3]), "title only: the sofa titled as a bike shown, the dirt bike titled as a sofa hidden");
-    // "photo only": titles ignored
-    await b.ev(`chrome.storage.sync.set({ interestJudge: "photo" })`, pop.sessionId);
-    tc = await judged();
-    check(/^show/.test(tc[0]) && /^hide not-interest\b(?!-title)/.test(tc[2]), "photo only: the dirt bike titled as a washer shown, the sofa titled as a bike hidden");
+    check(/^show/.test(tc[0]) && /^hide not-interest\b(?!-title)/.test(tc[2]), "photo only (an old saved \"title\"): the dirt bike titled as a washer shown, the sofa titled as a bike hidden");
     await b.ev(`chrome.storage.sync.set({ interestJudge: "photo" })`, pop.sessionId);
   } catch (e) {
     console.error("FAILED:", e.message); failures++;

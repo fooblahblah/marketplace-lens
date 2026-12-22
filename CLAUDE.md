@@ -115,11 +115,13 @@ the features; this file is the working context.
   (experimental: the photo decides, and a passing photo's title below 0.01
   (fp32) / 0.001 (int8) hides it; a title ≥ 0.7 showing
   a listing whose photo failed was tried and dropped: it showed "Rogue Echo
-  Bike" and "Original 1965 Rocky Mountain News"), or "title"
-  (no photos fetched: photo categories and dismissed look-alikes don't
-  apply). Titles are cached in memory only (`titleCache`, 5000). Until the
-  text model has loaded, "both" lets the photo decide and re-checks later
-  (`titlePending`); "title" waits like the photo model. Photos are resized with a bit-exact port of
+  Bike" and "Original 1965 Rocky Mountain News"). "both" did well for the
+  owner once the int8 text model was back. "title" (titles alone, no
+  photos) did poorly and was removed on Dec 22 2026; a saved "title" becomes
+  "photo" on update, and anything but "both" is sent as "photo". Titles are
+  cached in memory only (`titleCache`, 5000). Until the text model has
+  loaded, "both" lets the photo decide and re-checks later (`titlePending`).
+  Photos are resized with a bit-exact port of
   Pillow's bilinear resize (`engine/preprocess.js`): the browser's own resize
   shifted embeddings enough to flip decisions. Examples, photo vectors and
   typed descriptions are stored in IndexedDB. Photos are prepared by a pool of

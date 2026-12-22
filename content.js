@@ -50,7 +50,7 @@
     imageLearnedOff: [],   // learned categories you switched off (keys)
     // "show only" mode: a listing's photo must also match one of these
     imageInterestsOn: false,
-    interestJudge: "photo",  // interests judged by "both" (photo and title), "photo" or "title"
+    interestJudge: "photo",  // interests judged by "photo" or "both" (photo, then title)
     imageInterests: [
       "a photo of a dirt bike or motorcycle",
       "a photo of a mountain bike or e-bike",
@@ -788,11 +788,6 @@
     }
     if (interestsApply()) {
       const t = res.titleShare;
-      // "title only": the title decides, at the same "Match at least"
-      if (res.titleOnly) {
-        if (t == null) return SHOW;                         // no title to read
-        return t >= settings.imageThreshold ? SHOW : { hide: true, reason: "not-interest-title" };
-      }
       // "photo and title": a title that's clearly something else hides a
       // listing whose photo passed (a Toyota 4Runner listed with a photo of a
       // bracket that looks like bike parts). A title alone never shows one
@@ -930,7 +925,7 @@
     try {
       chrome.runtime.sendMessage({ type: "imageScore", items, prompts: imagePromptList().list,
                                    interests: activeInterests(), avoid: activeInterests().length ? settings.imageAvoid || [] : [],
-                                   judge: settings.interestJudge,
+                                   judge: settings.interestJudge === "both" ? "both" : "photo",
                                    threshold: settings.imageThreshold }, (resp) => {
         if (chrome.runtime.lastError || !resp) finish(null, { code: "error", message: "the extension's background didn't answer" });
         else if (resp.error) finish(null, { code: resp.code, message: resp.error });
