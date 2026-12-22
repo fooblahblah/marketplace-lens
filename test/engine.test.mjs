@@ -152,6 +152,24 @@ async function cards(b, sessionId) {
     check(hiddenOf("sofa") + hiddenOf("house") >= 5, "typed interests: sofas and houses hidden (5+ of 6)");
     await b.ev(`chrome.storage.sync.set({ imageInterests: ${JSON.stringify(SETTINGS.imageInterests)} })`, pop.sessionId);
 
+    // "not these": its lines compete with the interests. The same line as
+    // the pickup interest leaves that interest at most half of the match, so
+    // pickups are hidden; the other interests are left alone. ("a photo of a
+    // pickup truck" against "pickup truck or off-road vehicle" was nearly a
+    // tie: 1 of 3 hidden.)
+    await b.ev(`chrome.storage.sync.set({ imageAvoid: ["a photo of a pickup truck or off-road vehicle"] })`, pop.sessionId);
+    let av = [];
+    const kindIs = (c, kind, re) => c.filter((x) => x.photo.startsWith(kind) && re.test(x.state)).length;
+    for (let i = 0; i < 60; i++) {
+      await sleep(1000);
+      av = await cards(b, page.sessionId).catch(() => []);
+      if (av.length && av.every((c) => c.state && c.state !== "pending") && kindIs(av, "pickup", /^hide/) === 3) break;
+    }
+    check(kindIs(av, "pickup", /^hide/) === 3, `not these: pickups hidden (${kindIs(av, "pickup", /^hide/)} of 3)`);
+    check(kindIs(av, "dirtbike", /^show/) + kindIs(av, "mtb", /^show/) >= 5,
+          `not these: dirt bikes and mountain bikes still shown (${kindIs(av, "dirtbike", /^show/) + kindIs(av, "mtb", /^show/)} of 6)`);
+    await b.ev(`chrome.storage.sync.set({ imageAvoid: [] })`, pop.sessionId);
+
     // a search: no search rule of its own (Facebook's results, in its
     // sort), interests don't apply, the photo categories still do. Back on
     // the feed without a reload, interests apply again.

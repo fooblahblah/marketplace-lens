@@ -249,7 +249,7 @@ function relay(promise, sendResponse) {
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.target === "mplens-engine") return;   // for the offscreen page
   if (msg.type === "imageScore") {
-    return relay(imageCall("score", { items: msg.items, prompts: msg.prompts, interests: msg.interests || [],
+    return relay(imageCall("score", { items: msg.items, prompts: msg.prompts, interests: msg.interests || [], avoid: msg.avoid || [],
                                       like: msg.like || [], threshold: msg.threshold, judge: msg.judge || "both", from: pageOf(sender) }), sendResponse);
   }
   if (msg.type === "imageExampleAdd") {

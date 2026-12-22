@@ -57,6 +57,9 @@
       "a photo of bicycle or motorcycle parts",
       "a photo of riding gear or a helmet"
     ],
+    // interests mode: things that look like an interest but aren't wanted
+    // (street motorcycles next to dirt bikes): they compete with the interests
+    imageAvoid: [],
     imageThreshold: 0.5,   // hide when blockShare >= this
     imageSimilarity: 0.9   // hide when this similar to a dismissed listing
   };
@@ -377,7 +380,7 @@
       }
       if (changes.imagePrompts || changes.imageCategories || changes.imageFilter ||
           changes.imageLearn || changes.imageLearnedOff ||
-          changes.imageInterestsOn || changes.imageInterests || changes.interestJudge) { imgVerdicts.clear(); ruleGen++; }
+          changes.imageInterestsOn || changes.imageInterests || changes.imageAvoid || changes.interestJudge) { imgVerdicts.clear(); ruleGen++; }
       if (changes.imageInterestsOn || changes.imageInterests) fetchLearned();
       if (changes.imageInterestsOn || changes.imageFilter) ruleKeyHere = imageRuleKey();
       if (changes.imageFilter) { setImgProblem(null); imgDownUntil = 0; fetchLearned(); }
@@ -926,7 +929,8 @@
     const timer = setTimeout(() => finish(null, { code: "slow", message: "the image filter is too slow to answer" }), imgTimeoutMs());
     try {
       chrome.runtime.sendMessage({ type: "imageScore", items, prompts: imagePromptList().list,
-                                   interests: activeInterests(), judge: settings.interestJudge,
+                                   interests: activeInterests(), avoid: activeInterests().length ? settings.imageAvoid || [] : [],
+                                   judge: settings.interestJudge,
                                    threshold: settings.imageThreshold }, (resp) => {
         if (chrome.runtime.lastError || !resp) finish(null, { code: "error", message: "the extension's background didn't answer" });
         else if (resp.error) finish(null, { code: resp.code, message: resp.error });
@@ -2218,7 +2222,8 @@
                  state: (a.dataset.mplens || "?") + (a.dataset.mplensWhy ? " " + a.dataset.mplensWhy : "") });
     }
     return { judge: settings.interestJudge, threshold: settings.imageThreshold, titleVeto: TITLE_VETO,
-             interests: interestsApply() ? (settings.imageInterests || []).length : 0, listings: out };
+             interests: interestsApply() ? (settings.imageInterests || []).length : 0,
+             notThese: interestsApply() ? (settings.imageAvoid || []).length : 0, listings: out };
   }
 
   // debug: what kept the page busy in the last 30 s. Read it after leaving

@@ -12,7 +12,10 @@ the features; this file is the working context.
 - Browses with the image filter in **"Show only listings matching my
   interests"** mode (dirt bikes, mountain bikes, bike/moto parts, riding gear;
   the default list, which dropped pickups / off-road on 2026-12-11) plus the
-  block categories. Blocking junk category by
+  block categories. Wants dirt bikes, e-motos, mountain bikes, e-MTBs and
+  their parts and gear, not street, cruiser or adventure motorcycles
+  (`imageAvoid`, "Not these": lines the interests compete with; empty by
+  default). Blocking junk category by
   category felt futile; treat interests mode as the main experience. Interests
   mode doesn't apply on search results (`?query=` or `/search/`): a "land
   cruiser" search showed mostly bikes, because Land Cruisers lost to the
@@ -99,6 +102,11 @@ the features; this file is the working context.
   the feed came up empty. fp32 needs the adapter refitted on its output
   (`server/export_browser_model.py`, `OnnxText(SMALL_ID, "int8")`). Typed
   vectors are cached per model (`textKey`: "i8|" / "f32|").
+  In interests mode a photo's share is its interests vs the everyday
+  subjects (minus those overlapping an interest) plus the "not these" lines
+  (`imageAvoid`, `interestRivals`): with a dirt bike interest, "a motorcycle
+  or dirt bike" is dropped and street bikes passed (8-9 of 9 Commons photos,
+  whatever the wording) until "not these" named them.
   Interests are judged per `interestJudge`: "photo" (default), "both"
   (experimental: the photo decides, and a passing photo's title below 0.01
   (fp32) / 0.001 (int8) hides it; a title ≥ 0.7 showing

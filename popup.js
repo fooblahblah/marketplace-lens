@@ -36,6 +36,7 @@ const DEFAULTS = {
     "a photo of bicycle or motorcycle parts",
     "a photo of riding gear or a helmet"
   ],
+  imageAvoid: [],
   imageThreshold: 0.5,
   imageSimilarity: 0.9
 };
@@ -58,7 +59,7 @@ const NUM_FIELDS = ["priceMin", "priceMax", "radiusMiles", "imageThreshold", "im
 const SELECT_FIELDS = ["recency"];          // numeric values
 const CHOICE_FIELDS = ["hideStyle", "interestJudge"];        // string values
 // one prompt per line, case and commas kept (unlike the keyword lists)
-const LINE_FIELDS = ["imagePrompts", "imageInterests"];
+const LINE_FIELDS = ["imagePrompts", "imageInterests", "imageAvoid"];
 // the image descriptions shipped before categories existed (now the "posing" preset)
 const OLD_DEFAULT_PROMPTS = [
   "a photo of a woman posing in lingerie or underwear",

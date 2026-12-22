@@ -508,6 +508,18 @@ async function neutralsFor(textVecs, custom, cut) {
   return keep.length ? keep : neutral;
 }
 
+// what interests compete with: the everyday subjects not meaning the same as
+// one of them, plus your "not these" lines. Without those, nothing is left
+// close to a street motorcycle once "a motorcycle or dirt bike" is dropped
+// for overlapping a dirt bike interest, so street bikes passed as dirt bikes
+// (Dec 22 2026, Commons photos: 8-9 of 9 shown with any wording; with "not
+// these" street / cruiser / sport motorcycle, scooter, adventure motorcycle:
+// 0 of 9, and dirt bikes 9/10, mountain bikes 8/10, parts 9/10 still shown).
+async function interestRivals(want, avoid, custom) {
+  const rivals = await neutralsFor(want, custom, meta.interestOverlap);
+  return avoid.length ? rivals.concat(await embedTexts(avoid)) : rivals;
+}
+
 // softmax over descriptions + everyday subjects: the descriptions' share, and the best one
 function blockShare(textVecs, neutral, v) {
   const logits = textVecs.concat(neutral).map((t) => meta.scale * dot(t, v));
@@ -592,16 +604,16 @@ async function titles({ titles = [], interests = [], prefix = "" }) {
 }
 
 /* ---------- the service's operations ---------- */
-async function score({ items, prompts = [], interests = [], neutral = null, from = null, like = [], threshold = null, judge = "both" }, forced) {
+async function score({ items, prompts = [], interests = [], avoid = [], neutral = null, from = null, like = [], threshold = null, judge = "both" }, forced) {
   const t0 = performance.now();
   await loadShipped();
   await openStore();
-  if (judge === "title" && interests.length) return scoreTitlesOnly(items, interests, t0);
+  if (judge === "title" && interests.length) return scoreTitlesOnly(items, interests, avoid, t0);
   const vecs = await ensure(items, forced, notePage(from));
   const textVecs = prompts.length ? await embedTexts(prompts) : null;
   const neutralV = await neutralsFor(textVecs, neutral, meta.neutralOverlap);
   const want = interests.length ? await embedTexts(interests) : null;
-  const wantNeutral = want ? await neutralsFor(want, neutral, meta.interestOverlap) : null;
+  const wantNeutral = want ? await interestRivals(want, avoid, neutral) : null;
   const ex = blockExamples();
   // a search's title matches ("seeds"): how much each photo looks like one
   const likeV = like.map((id) => vecs.get(id) || (photos.get(id) || {}).v).filter(Boolean);
@@ -655,9 +667,9 @@ async function score({ items, prompts = [], interests = [], neutral = null, from
 // "title only": interests judged from titles alone. No photo is downloaded
 // or looked at, so the photo categories and "like a dismissed one" don't
 // apply. Waits for the text model like the photo model on first use.
-async function scoreTitlesOnly(items, interests, t0) {
+async function scoreTitlesOnly(items, interests, avoid, t0) {
   const want = await embedTexts(interests);
-  const wantNeutral = await neutralsFor(want, null, meta.interestOverlap);
+  const wantNeutral = await interestRivals(want, avoid, null);
   const titled = items.filter((it) => (it.title || "").trim());
   const tv = titled.length ? await embedTitles(titled.map((it) => it.title)) : [];
   const byId = new Map(titled.map((it, k) => [it.id, tv[k]]));
