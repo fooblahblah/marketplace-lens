@@ -52,7 +52,11 @@ the features; this file is the working context.
   early, at the end of a batch, depending on the window width) are free slots
   too (`test/partial-row.test.mjs`); the layout re-runs when scrolling stops; a full
   re-layout only on a settings change or resize (a dismissal or rescore that
-  re-laid everything made the page jump). Look-ahead: Facebook's load marker
+  re-laid everything made the page jump). Cards still being checked go only
+  after the last shown card: placed in page order with the others, they took
+  the holes before a later match, which then sat further down for good, and
+  each new batch flashed in the holes (date labels included) and vanished
+  (owner's screen recording, Dec 22 2026; `test/pending-holes.test.mjs`). Look-ahead: Facebook's load marker
   is drawn just inside its 1000px range until shown cards reach 3 screens
   below the window (or 600 listings are loaded below it), so the feed keeps
   loading in the background while you look (`moveLoadMarker`). Placeholders
@@ -160,7 +164,7 @@ the features; this file is the working context.
 Headless Chrome over CDP (`test/cdp.mjs`, no dependencies), with an HTTPS mock
 of www.facebook.com and of Facebook's photo host (`test/mock-server.mjs`,
 `test/pages/*.html`). Run with node, e.g. `node test/holes.test.mjs`.
-- `search-match` (plain node), `holes`, `partial-row`, `load-marker`, `lookahead`, `load-cycles`, `idle`, `dates`, `search-sort`, `repeats`, `launcher-drag`, `widget-away`, `marketplace-address`,
+- `holes`, `partial-row`, `load-marker`, `lookahead`, `load-cycles`, `idle`, `dates`, `pending-holes`, `layout-heal`, `sort`, `onoff`, `settings-sync`, `repeats`, `launcher-drag`, `widget-away`, `marketplace-address`,
   `engine-start`, `engine`, `engine-loading` (the last two need `vendor/` and
   `lab/photos/`, WebGPU flags below, and download the 372 MB model each run),
   `engine-gpu-memory` (WebGPU, `vendor/`, the model; simulates the graphics

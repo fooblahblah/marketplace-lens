@@ -1473,14 +1473,34 @@
         while (next < order.length && taken.has(order[next].el)) next++;
         return order[next++].el;
       };
+      // Shown cards take the free slots first; cards still being checked go
+      // only after the last shown one, in the loading band at the end. Placed
+      // in page order with the rest, they took the holes before a match that
+      // came later in the batch: the match was drawn further down (and on
+      // screen it never moves), then most of them were hidden, leaving rows
+      // of holes above it where each new batch flashed and vanished
+      // (interests mode, ~1 in 20 shown; test/pending-holes.test.mjs).
+      const assigned = new Map();
+      for (const c of cards) {
+        if (!placed.has(c.el) && !isShown(c.el)) continue;
+        let s = placed.get(c.el);
+        if (!s) { s = nextFree(); taken.add(s); placed.set(c.el, s); }
+        assigned.set(c.el, s);
+      }
+      let lastShown = -1;
+      slots.forEach((s, i) => { if (taken.has(s.el)) lastShown = i; });
+      const band = slots.filter((s, i) => i > lastShown && !taken.has(s.el));
+      let bi = 0;
+      for (const c of cards) {
+        if (assigned.has(c.el)) continue;
+        while (bi < band.length && taken.has(band[bi].el)) bi++;
+        const s = bi < band.length ? band[bi++].el : nextFree();
+        taken.add(s);
+        assigned.set(c.el, s);
+      }
       let moved = 0, jumped = 0;
       for (const c of cards) {
-        let s = placed.get(c.el);
-        if (!s) {
-          s = nextFree();
-          taken.add(s);
-          if (isShown(c.el)) placed.set(c.el, s);
-        }
+        const s = assigned.get(c.el);
         const slot = bySlot.get(s);
         const value = draw(c.el, slot.x - c.x, slot.y - c.y);
         if (value) moved++;

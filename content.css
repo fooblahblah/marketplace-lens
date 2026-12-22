@@ -62,6 +62,10 @@ html:not(.mplens-dismiss-on) .mplens-x { display: none !important; }
 }
 .mplens-age.mplens-age-new { color: #1d1f23; background: #f0c453; border-color: transparent; }
 html:not(.mplens-dates-on) .mplens-age { display: none !important; }
+/* only on a listing that's showing: one still being checked is a blank slot
+   (its content is hidden), and its date flashed there before it was hidden */
+html .mplens-row > :has(a[href*="/marketplace/item/"][data-mplens="pending"]) > .mplens-age,
+html .mplens-row > :has(a[href*="/marketplace/item/"][data-mplens="hide"]) > .mplens-age { display: none !important; }
 
 /* Covered listings keep their slot (no gaps in Facebook's rows); everything
  * in them is hidden and a plain tile sits on top naming the reason. */
