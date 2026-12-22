@@ -192,7 +192,13 @@ callbacks and layout passes with their reasons, the kinds of changes Facebook
 made, animations running, animation frames, long tasks, requests; read it after
 leaving the page alone for half a minute), `decisions` (each listing on the
 page: title, photo interest score, title score, shown/hidden and why: for
-tuning how photo and title combine), and the engine's stats and recent requests. Ask the owner for one rather than
+tuning how photo and title combine), `image.firstResponses` (the page's
+first 40 answers: a slow or failed start), `image.learned` (each
+learned-categories answer, and whether it changed them, which rescores the
+page), `image.shownThenHidden` (listings shown, then hidden without you
+doing anything: each leaves a hole on screen until the next match fills it),
+and the engine's stats, recent requests and `loads` (how long each model
+took to load, by step). Ask the owner for one rather than
 guessing; mock pages behave differently from Facebook. In debug mode the page
 also saves a structure report to `chrome.storage.local` (`debugReport`).
 

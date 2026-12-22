@@ -129,9 +129,11 @@
   function fetchLearned() {
     if (!settings.imageFilter) return;
     if (!learnedReady) setTimeout(learnedArrived, LEARNED_WAIT_MS);
+    const sentAt = now();
     try {
       chrome.runtime.sendMessage({ type: "imageLearned" }, (r) => {
         const ok = !chrome.runtime.lastError && r && !r.error && Array.isArray(r.learned);
+        const log = { sentAt, ms: now() - sentAt, ok, error: r && r.error ? r.code || "error" : undefined };
         if (r && r.error) setImgProblem({ code: r.code, message: r.error });
         if (ok) {
           const keys = (list) => list.map((c) => c.key + c.prompts.length).join("|");
@@ -141,7 +143,10 @@
           // keep the current verdicts until the new ones arrive (clearing them
           // turned every card back into a placeholder, which moved them)
           if (changed && learnedReady) rescoreImages();
+          log.changed = changed;
+          log.categories = r.learned.map((c) => c.key);
         }
+        if (imgTiming.learned.length < 20) imgTiming.learned.push(log);
         learnedArrived();
       });
     } catch (e) { learnedArrived(); }
@@ -825,7 +830,11 @@
   }
 
   // how long cards wait for their photo's verdict (Copy debug report, popup)
-  const imgTiming = { queued: new Map(), waits: [], responses: [] };
+  // first: the page's first answers (the start is when things go wrong:
+  // the last 50 alone hid it); learned: each learned-categories answer;
+  // unshown: listings shown, then hidden without you doing anything (they
+  // leave a hole on screen until the next match fills it)
+  const imgTiming = { queued: new Map(), waits: [], responses: [], first: [], learned: [], unshown: [] };
 
   function imageTimingReport() {
     const pct = (xs, p) => (xs.length ? xs.slice().sort((a, b) => a - b)[Math.floor((xs.length - 1) * p)] : null);
@@ -845,7 +854,10 @@
                shownOnScreen: cards.filter((a) => a.dataset.mplens === "show" && onScreen(a)).length },
       waitMs: { decided: waits.length, p50: pct(waits, 0.5), p90: pct(waits, 0.9), max: pct(waits, 1) },
       recentWaits: imgTiming.waits.slice(-40),
-      responses: imgTiming.responses.slice(-50)
+      responses: imgTiming.responses.slice(-50),
+      firstResponses: imgTiming.first,
+      learned: imgTiming.learned,
+      shownThenHidden: imgTiming.unshown
     };
   }
 
@@ -875,7 +887,9 @@
       // the cards were sent again under the new one; this answer counts for nothing
       if (gen !== ruleGen) return;
       const t = now();
-      imgTiming.responses.push({ sentAt, ms: t - sentAt, n: items.length, code: results ? null : (problem && problem.code) || "error" });
+      const resp = { sentAt, ms: t - sentAt, n: items.length, code: results ? null : (problem && problem.code) || "error" };
+      imgTiming.responses.push(resp);
+      if (imgTiming.first.length < 40) imgTiming.first.push(resp);
       if (imgTiming.responses.length > 200) imgTiming.responses.shift();
       if (results) {
         for (const it of items) {
@@ -1157,6 +1171,10 @@
 
   function applyDecision(anchor, c, r) {
     const state = r.pending ? "pending" : r.hide ? "hide" : "show";
+    if (DEBUG && anchor.dataset.mplens === "show" && state === "hide" && r.reason !== "dismissed" &&
+        imgTiming.unshown.length < 100) {
+      imgTiming.unshown.push({ t: Math.round(now()), title: ((anchor.__mplens && anchor.__mplens.title) || "").slice(0, 50), why: r.reason });
+    }
     if (anchor.dataset.mplens !== state) {
       anchor.dataset.mplens = state;
       markDirty("card checked");

@@ -196,14 +196,22 @@ async function describeGpu() {
 }
 
 // forced: "" (WebGPU, the only sensible choice) or "wasm" (tests: CPU, ~1 s a photo)
+// how long each model took to load, in this page (debug report): after an
+// extension reload the first listings waited ~31 s (Dec 22 2026, Intel
+// Xe-LPG laptop) and it wasn't known which step took the time
+const pageStart = performance.now();
+const loads = { vision: null, text: null };
 function loadVision(forced) {
   if (vision) return Promise.resolve(vision);
   if (visionFailed) return Promise.reject(visionFailed);
   let since = 0;
   visionLoading ??= (async () => {
     await loadShipped();
+    const t0 = performance.now();
+    loads.vision = { startedAt: Math.round(t0 - pageStart) };
     if (forced !== "wasm") {
       gpu = await describeGpu();
+      loads.vision.gpuMs = Math.round(performance.now() - t0);
       if (!gpu) {
         throw new EngineError("no-gpu", "this browser can't use the graphics chip (WebGPU isn't available)");
       }
@@ -212,8 +220,12 @@ function loadVision(forced) {
     since = performance.now();
     const m = await SiglipVisionModel.from_pretrained(meta.imageModel,
       { device, dtype: "fp32", progress_callback: onProgress("vision") });
+    loads.vision.modelMs = Math.round(performance.now() - since);
+    const tw = performance.now();
     // warm-up: compiles the GPU programs
     await m({ pixel_values: new Tensor("float32", new Float32Array(3 * SIZE * SIZE), [1, 3, SIZE, SIZE]) });
+    loads.vision.warmMs = Math.round(performance.now() - tw);
+    loads.vision.totalMs = Math.round(performance.now() - t0);
     vision = m;
     return m;
   })().catch(async (e) => {
@@ -262,11 +274,14 @@ const TEXT_MB = () => (textChoice === "gpu" ? "1.1 GB" : "283 MB");
 function loadText() {
   if (text) return Promise.resolve(text);
   textLoading ??= (async () => {
+    const t0 = performance.now();
+    loads.text = { startedAt: Math.round(t0 - pageStart), visionReady: !!vision };
     const tokenizer = await AutoTokenizer.from_pretrained(meta.imageModel);
     const model = await SiglipTextModel.from_pretrained(meta.imageModel,
       textChoice === "gpu" ? { device: "webgpu", dtype: "fp32", progress_callback: onProgress("text") }
                            : { device: "wasm", dtype: "int8", progress_callback: onProgress("text") });
     text = { tokenizer, model };
+    loads.text.totalMs = Math.round(performance.now() - t0);
     textFailed = null;
     return text;
   })().catch((e) => {
@@ -770,6 +785,7 @@ async function health({ load = false, text: wantText = false } = {}, forced) {
     model: "SigLIP 2 base + adapter (in this browser)",
     device: device === "wasm" ? "cpu (wasm)" : gpu ? `webgpu · ${[gpu.vendor, gpu.architecture].filter(Boolean).join(" ")}` : "no webgpu",
     cached: photos.size, examples: examples.size, usableExamples: blockExamples().length,
+    loads, pageAgeMs: Math.round(performance.now() - pageStart),
     stats: { photos: stats.photos, gpuMsPerPhoto: stats.photos ? Math.round(stats.gpuMs / stats.photos) : null,
              requestMsPerPhoto: stats.photos ? Math.round(stats.waitMs / stats.photos) : null, prepWorkers: PREP_WORKERS,
              photosWaitingToPrepare: pool ? pool.waiting() : 0, batchesWaitingForGpu: gpuWaiting, photosInFlight: inflight.size }
