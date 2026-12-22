@@ -11,7 +11,7 @@ import { FIXTURES } from "./fresh-fixtures.mjs";
 
 const ext = resolve(process.argv[2] || resolve(import.meta.dirname, ".."));
 const server = startMockServer();
-const b = await launch({ extension: ext, args: server.chromeArgs });
+const b = await launch({ extension: ext, args: server.chromeArgsNoNet });
 let ok = true;
 const check = (cond, msg) => { console.log(`${cond ? "PASS" : "FAIL"}: ${msg}`); if (!cond) ok = false; };
 const HOME = "https://www.facebook.com/marketplace?page=fresh-home";
@@ -312,13 +312,15 @@ try {
   before = server.searches.length;
   await sleep(5000);
   check(server.searches.length === before, "nothing is asked again by itself");
-  await b.ev(`window.__least = 99; window.__samples = 0; window.__timer = setInterval(() => { window.__samples++;
-    window.__least = Math.min(window.__least, document.querySelectorAll("#mplens-picks .mplens-pick").length); }, 50); 1`, page.sessionId);
+  // every change to the grid is looked at (a grid emptied and refilled a moment later counts)
+  await b.ev(`window.__least = 99; window.__samples = 0; window.__watch = new MutationObserver(() => { window.__samples++;
+    window.__least = Math.min(window.__least, document.querySelectorAll("#mplens-picks .mplens-pick").length); });
+    window.__watch.observe(document.querySelector("#mplens-picks .mplens-picks-grid"), { childList: true }); 1`, page.sessionId);
   check((await b.ev(`(() => { const x = document.querySelector("#mplens-picks .mplens-picks-again"); if (x) x.click(); return !!x; })()`, page.sessionId)) === true, "there is a Check again button");
   await sleep(4000);
-  const least = await b.ev(`clearInterval(window.__timer); [window.__least, window.__samples]`, page.sessionId);
-  check(sentSince(before) === "dirt bike, odd bike" && (await ids(page)).length === 22 && least[0] > 0 && least[1] > 40,
-        `Check again asks each search once more; the page is never empty meanwhile (${sentSince(before)}; least ${least[0]} cards in ${least[1]} looks)`);
+  const least = await b.ev(`window.__watch.disconnect(); [window.__least, window.__samples]`, page.sessionId);
+  check(sentSince(before) === "dirt bike, odd bike" && (await ids(page)).length === 22 && least[0] > 0 && least[1] > 0,
+        `Check again asks each search once more; the page is never empty meanwhile (${sentSince(before)}; least ${least[0]} cards in ${least[1]} changes)`);
   sn = await since();
   check(sn.before.join(" ") === "1001", "and keeps what counts as new");
   await close(page);

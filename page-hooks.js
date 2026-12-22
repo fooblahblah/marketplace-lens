@@ -242,8 +242,20 @@
     const recipe = FR.recipeFrom(text, url);
     if (recipe) document.dispatchEvent(new CustomEvent("mplens-fresh-recipe", { detail: JSON.stringify(recipe) }));
   }
-  function waitForRequest(ms) {
-    if (lastRequest) return Promise.resolve(lastRequest);
+  // The wait is counted from when the page has loaded: a search asked as
+  // the page opens gave up before Facebook had made its first request.
+  const LOAD_WAIT_MS = 30000;
+  function pageLoaded() {
+    if (document.readyState === "complete") return Promise.resolve();
+    return new Promise((done) => {
+      const timer = setTimeout(done, LOAD_WAIT_MS);
+      window.addEventListener("load", () => { clearTimeout(timer); done(); }, { once: true });
+    });
+  }
+  async function waitForRequest(ms) {
+    if (lastRequest) return lastRequest;
+    await pageLoaded();
+    if (lastRequest) return lastRequest;
     return new Promise((done) => {
       const timer = setTimeout(() => done(null), ms);
       donorWaiters.push(() => { clearTimeout(timer); done(lastRequest); });
@@ -255,7 +267,7 @@
   // request of Facebook's needed first; A the bare minimum). C: as B, plain
   // headers.
   const WAYS = ["B", "A2", "A", "C"];
-  const DONOR_WAIT_MS = 5000;              // the page makes several requests as it loads
+  const DONOR_WAIT_MS = 5000;              // after loading; the page makes several requests as it loads
   // moved(): the tab was hidden or the page left since the ask began
   async function tryWay(way, ask, moved) {
     const t0 = now();
@@ -301,11 +313,13 @@
     const tried = [];
     const out = { reqId: ask.reqId, way: null, tried, listings: [], endCursor: null, hasNext: false, empty: false, error: null };
     if (!FR || !ask.recipe) { out.error = "no recipe"; return out; }
-    // asked for one page, in a tab on screen: nothing is sent from anywhere
-    // else (a way may wait for a request of Facebook's before it sends)
-    const path = location.pathname, search = () => new URLSearchParams(location.search).has("query");
-    const wasSearch = search();
-    const moved = () => document.hidden || location.pathname !== path || search() !== wasSearch;
+    // only ever Facebook's search, as learned from one of its own
+    if (ask.recipe.fb_api_req_friendly_name !== FR.SEARCH_QUERY) { out.error = "no recipe"; return out; }
+    // sent only from Marketplace's home page, in a tab on screen (a way may
+    // wait for a request of Facebook's before it sends)
+    const moved = () => document.hidden || !/^\/marketplace\/?$/.test(location.pathname) ||
+                        new URLSearchParams(location.search).has("query");
+    if (moved()) { out.error = "left the page"; return out; }
     for (const way of WAYS.includes(ask.way) ? [ask.way] : WAYS) {
       const r = await tryWay(way, ask, moved);
       tried.push({ way, status: r.status, ms: r.ms, listings: r.answer ? r.answer.listings.length : 0, error: r.error });

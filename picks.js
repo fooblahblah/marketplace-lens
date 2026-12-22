@@ -38,12 +38,16 @@
   // "New since": listings posted after the last look. Opening My picks again
   // within this long is the same look (a reload, a trip to a listing and back).
   const LOOK_KEEP_MS = 10 * 60 * 1000;
+  // Each search word is a request to Facebook, all sent together: no more
+  // than this many (the first ones in the list).
+  const MAX_WORDS = 8;
 
   let on = false;                    // My picks selected (chrome.storage.local "picksOn")
   let loaded = false;
   let run = null;                    // the searches asked and what came of them
   let runSeq = 0;
   let feedRoot = null;               // what holds Facebook's rows
+  let placedTop = null;              // the rows' common parent when this was last placed
   // settings the listings are judged by, besides core.rulesKey(): a change
   // means judging again what is there (no request)
   const JUDGE_KEYS = ["hideRepeats", "localPickupOnly", "imageFilter", "imageCategories", "imagePrompts", "imageLearn",
@@ -160,12 +164,13 @@
   // again: "Check again". What is drawn stays until the new answers' first
   // card is ready, so the page is never empty in between.
   function start(again = false) {
-    const terms = searchWords();
+    const words = searchWords(), terms = words.slice(0, MAX_WORDS);
     const now = Date.now();
     const mark = again && run ? run.mark : look ? (now - look.t < LOOK_KEEP_MS ? look.mark ?? null : look.t) : null;
     const r = run = { id: ++runSeq, terms, pool: null, queue: [], next: 0, cards: 0, leftOut: [], repeats: new Set(),
                       ready: false, done: false, at: now, answers: [], problem: null,
-                      waitSince: 0, unchecked: 0, cleared: !again, mark, newDrawn: 0, sinceEl: null,
+                      waitSince: 0, warm: 0, cleared: !again, mark, newDrawn: 0, sinceEl: null,
+                      words: words.length, retry: false,
                       sig: judgeSig(), days: core.settings().recency || 7, stale: false };
     if (!again) gridEl.replaceChildren();
     if (!terms.length) { r.problem = "no-words"; r.ready = r.done = true; clearOld(r); return; }
@@ -180,9 +185,11 @@
   async function askAll(r) {
     const one = async (term) => {
       const t0 = performance.now();
-      const a = await core.ask({ query: term, sort: "suggested" });
-      if (run !== r) return a;                    // left, switched off or asked again meanwhile: dropped
-      r.answers.push({ term, ms: Math.round(performance.now() - t0), way: a.way, tried: a.tried, hasNext: !!a.hasNext });
+      // nothing is sent once the page has been left or the tab hidden
+      const a = core.isHome() && !document.hidden ? await core.ask({ query: term, sort: "suggested" })
+        : { way: null, tried: [], listings: [], error: "left the page" };
+      if (run !== r) return a;                    // switched off or asked again meanwhile: dropped
+      r.answers.push({ term, ms: Math.round(performance.now() - t0), way: a.way, tried: a.tried, hasNext: !!a.hasNext, error: a.error || null });
       r.pool.add(term, { listings: a.listings, error: a.error });
       r.ready = true;
       step(r);
@@ -204,6 +211,10 @@
     await Promise.all(rest.map(one));
     if (run !== r) return;
     r.done = true;
+    // A search that was never sent (the page left or the tab hidden
+    // meanwhile, no request of Facebook's to copy from yet): the searches
+    // are asked again when the page is next come to.
+    r.retry = r.answers.some((a) => a.error && !(a.tried || []).some((t) => t.status != null));
     const st = r.pool.status();
     // Facebook answered every search, and none with a result or "nothing found"
     if (!st.some((s) => s.state === "ok" || s.state === "empty") &&
@@ -215,7 +226,9 @@
   // what's been answered and can be drawn joins the queue; the queue is
   // drawn in order up to the first listing still being checked
   function step(r) {
-    if (run !== r) return;
+    // Only on the home page: elsewhere other rules apply (on a search page
+    // the interests don't), and a card drawn by those would stay.
+    if (run !== r || !core.isHome()) return;
     if (r.pool) for (const l of r.pool.take()) r.queue.push(l);
     advance(r);
     if (r.done && r.next >= r.queue.length) clearOld(r);     // nothing (more) to draw
@@ -225,7 +238,7 @@
   // (Cards move: like the full re-layout of Facebook's grid on a settings change.)
   function rejudge(r) {
     r.next = 0; r.cards = 0; r.leftOut = []; r.repeats = new Set(); r.newDrawn = 0; r.sinceEl = null;
-    r.unchecked = 0; r.waitSince = 0; r.cleared = true;
+    r.waitSince = 0; r.warm = 0; r.cleared = true;
     gridEl.replaceChildren();
     step(r);
   }
@@ -265,8 +278,10 @@
   }
   core.onUndismiss((id) => {
     const r = run;
-    const i = r ? r.leftOut.findIndex((x) => x.l.id === id && x.card) : -1;
+    const i = r ? r.leftOut.findIndex((x) => x.l.id === id && x.reason === "dismissed") : -1;
     if (i < 0) return;
+    // judged again since the × (a filter changed): its card is gone, so everything is drawn again
+    if (!r.leftOut[i].card) { rejudge(r); return; }
     const [x] = r.leftOut.splice(i, 1);
     if (x.next && x.next.parentElement === gridEl) x.next.before(x.card); else insertByDate(x.card, x.l, r);
     r.cards++;
@@ -299,12 +314,11 @@
         // the image filter is down, or the title can't be read yet
         if (!r.waitSince) { r.waitSince = Date.now(); setTimeout(() => step(r), PHOTO_WAIT_MS + 50); }
         if (Date.now() - r.waitSince < PHOTO_WAIT_MS) break;
-        if (j.wait === "down") r.unchecked++;
-        j = { state: "show" };
+        j = { state: "show", unchecked: j.wait === "down" };
       } else r.waitSince = 0;
       const key = repeatKey(l);
       // a seller's repost under another ID: the first one drawn stays
-      if (j.state === "show" && s.hideRepeats && key && r.repeats.has(key)) j = { state: "hide", reason: "repeat" };
+      if (j.state === "show" && !j.always && s.hideRepeats && key && r.repeats.has(key)) j = { state: "hide", reason: "repeat" };
       r.next++;
       if (j.state !== "show") { r.leftOut.push({ l, reason: j.reason }); continue; }
       if (key) r.repeats.add(key);
@@ -318,9 +332,15 @@
       }
       const card = makeCard(l);
       card.__run = r.id;
+      if (j.unchecked) card.dataset.unchecked = "1";
       gridEl.append(card);
       r.cards++;
     }
+    // The listings behind the one being waited for are judged once now, so
+    // their photos go for checking together (8 a message), not one listing
+    // at a time as the queue is drawn.
+    for (let i = Math.max(r.next + 1, r.warm); i < r.queue.length; i++) core.judge(r.queue[i]);
+    r.warm = r.queue.length;
   }
 
   const clock = (ms) => new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }).toLowerCase();
@@ -333,8 +353,11 @@
     // Facebook's grid goes once the first answer is in: the searches copy
     // the session's parameters from one of Facebook's own requests on the
     // page, so its page has to have got going first
-    root.classList.toggle("mplens-picks-ready", showing && r.ready);
-    core.pauseFeed(showing && r.ready);
+    // (and never unless this is in the page: with nowhere to put it yet,
+    // hiding Facebook's grid would leave the page blank)
+    const over = showing && r.ready && el.isConnected;
+    root.classList.toggle("mplens-picks-ready", over);
+    core.pauseFeed(over);
     // the pill and the hidden list are about My picks while it shows
     const fresh = showing && r.mark != null ? [...gridEl.querySelectorAll(".mplens-pick")].filter((c) => isNew(r, c.__l)).length : 0;
     const pill = showing ? JSON.stringify({ fresh, hidden: r.leftOut.length }) : "";
@@ -351,14 +374,20 @@
     const waiting = !r.done || r.next < r.queue.length;
     const failed = st.filter((s) => s.state === "error").map((s) => `"${s.term}"`);
     let status;
+    const unchecked = gridEl.querySelectorAll(".mplens-pick[data-unchecked]").length;
     if (r.problem) status = "";
+    else if (!r.cleared) status = "Checking again…";        // the last answers' cards are still shown
     else if (!r.ready) status = r.terms.length === 1 ? "Asking 1 search…" : `Asking ${r.terms.length} searches…`;
     else {
       status = `${r.cards} listing${r.cards === 1 ? "" : "s"}`;
       const out = st.filter((s) => s.state === "waiting").map((s) => `"${s.term}"`);
       status += out.length ? ` · still asking ${out.join(", ")}` : ` · checked ${clock(r.at)}`;
       if (failed.length) status += ` · ${failed.join(", ")} didn't answer`;
-      if (r.unchecked) status = `The image filter isn't working: ${r.unchecked === r.cards ? "these" : r.unchecked} listings weren't checked · ` + status;
+      if (r.words > r.terms.length) status += ` · the first ${r.terms.length} of your ${r.words} searches`;
+      if (unchecked) {
+        const which = unchecked === 1 ? "1 listing wasn't" : (unchecked === r.cards ? "these" : unchecked) + " listings weren't";
+        status = `The image filter isn't working: ${which} checked · ` + status;
+      }
     }
     // search words (or how far back to look) changed: Facebook is asked only on a click
     if (r.stale) status = "Your searches changed: click Check again" + (status ? " · " + status : "");
@@ -424,6 +453,7 @@
       before = rows[0];
       while (before.parentElement && before.parentElement !== top) before = before.parentElement;
     }
+    placedTop = top;
     const mark = wide ? null : top;
     if (feedRoot !== mark) {
       if (feedRoot) feedRoot.classList.remove("mplens-fb-feed");
@@ -444,6 +474,7 @@
     if (pillShown) { pillShown = ""; core.setHiddenSource(null); core.setPillCounts(null); }
     if (el.isConnected) el.remove();
     if (feedRoot) { feedRoot.classList.remove("mplens-fb-feed"); feedRoot = null; }
+    placedTop = null;
     root.classList.remove("mplens-picks-on", "mplens-picks-ready");
     core.pauseFeed(false);
   }
@@ -458,9 +489,14 @@
       // what stopped the last try is gone: a search has been seen since, or search words added
       const unstuck = arrived && run && ((run.problem === "no-recipe" && core.hasRecipe()) || (run.problem === "no-words" && searchWords().length));
       if (!run || unstuck) start();
+      // some of its searches were never sent: asked again, what is drawn staying meanwhile
+      else if (arrived && run.done && run.retry) start(true);
     }
+    // settings may have changed while another page was open
+    if (arrived && run) settingsNow(run);
     place();
-    render();
+    // what was answered or checked while another page was open is drawn now
+    if (on && run) step(run); else render();
   }
   function choose(v) {
     if (on === v) return;
@@ -471,17 +507,15 @@
   }
   // A setting changed. Facebook is never asked because of one: new filters
   // judge again what is there; new search words wait for Check again.
+  function settingsNow(r) {
+    const words = searchWords();
+    if (!words.length) { if (r.problem !== "no-words") start(); return; }
+    r.stale = words.slice(0, MAX_WORDS).join("\n") !== r.terms.join("\n") || (core.settings().recency || 7) > r.days;
+    const sig = judgeSig();
+    if (sig !== r.sig) { r.sig = sig; if (r.pool) rejudge(r); }
+  }
   function onSettings() {
-    const r = run;
-    if (loaded && r && core.isHome()) {
-      const words = searchWords();
-      if (!words.length) { if (r.problem !== "no-words") start(); }
-      else {
-        r.stale = words.join("\n") !== r.terms.join("\n") || (core.settings().recency || 7) > r.days;
-        const sig = judgeSig();
-        if (sig !== r.sig) { r.sig = sig; if (r.pool) rejudge(r); }
-      }
-    }
+    if (loaded && run && core.isHome()) settingsNow(run);
     sync();
   }
 
@@ -501,7 +535,8 @@
         return { term: s.term, state: s.state, listings: s.listings, error: s.error, ms: a.ms ?? null, way: a.way ?? null,
                  hasNext: a.hasNext ?? null, tried: (a.tried || []).map((t) => ({ way: t.way, status: t.status, ms: t.ms, listings: t.listings, error: t.error })) };
       }),
-      drawn: r.cards, leftOut: left, unchecked: r.unchecked,
+      drawn: r.cards, leftOut: left, unchecked: gridEl.querySelectorAll(".mplens-pick[data-unchecked]").length,
+      searchWords: r.words, retry: r.retry,
       listings: r.queue.slice(0, 300).map((l) => ({
         title: String(l.title || "").slice(0, 60), terms: l.terms, hoursOld: l.t == null ? null : Math.round((Date.now() / 1000 - l.t) / 360) / 10,
         state: drawn.has(l.id) ? "show" : why.has(l.id) ? "hide " + why.get(l.id) : "waiting", ...(core.scoreOf(l.id) || {}) }))
@@ -510,8 +545,16 @@
 
   core.onPage(() => sync(true));
   core.onSettings(onSettings);
-  core.onFeed(() => { if (loaded && core.isHome()) { place(); if (!el.isConnected) return; render(); } });
-  core.onRecheck(() => { if (run) step(run); });
+  core.onFeed((row) => {
+    if (!loaded || !core.isHome()) return;
+    // a row inside what this was placed by changes nothing (Today's picks
+    // adds hundreds of rows: nothing is measured for those)
+    if (row && placedTop && placedTop !== row && placedTop.contains(row) && el.isConnected) return;
+    place();
+    if (el.isConnected) render();
+  });
+  // ids null: every listing's verdict may have changed (photos go for checking again)
+  core.onRecheck((ids) => { if (!run) return; if (!ids) run.warm = 0; step(run); });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) sync(true); });
   chrome.storage.local.get(["picksOn", "picksLook"]).then((o) => {
     on = !!o.picksOn;

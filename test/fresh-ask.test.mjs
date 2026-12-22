@@ -126,7 +126,9 @@ try {
   check((await local("freshRecipe")) === null && (await local("freshWay")) === null, "the recipe is forgotten");
   await close(page);
 
-  // --- a remembered way that stops working is forgotten first, the recipe kept ---
+  // --- Facebook refuses with a way that has worked: the recipe is forgotten
+  //     and the way kept (the other ways aren't what to send to a Facebook
+  //     that is refusing); refused again with a new recipe, the way goes ---
   page = await b.open(server.url("fresh-search") + "?query=dirt+bike");
   await sleep(1500);
   await close(page);
@@ -136,8 +138,30 @@ try {
   before = server.searches.length;
   page = await b.open(HOME);
   await sleep(4000);
+  check(server.searches.length === before + 1 && (await local("freshWay")) === "A" && (await local("freshRecipe")) === null,
+        `the remembered way got an error: one request, the recipe forgotten, the way kept (${server.searches.length - before})`);
+  await close(page);
+  before = server.searches.length;
+  page = await b.open(HOME);
+  await sleep(3000);
+  check(server.searches.length === before && /needs to see one Facebook search first/.test(await note(page)), "the next visit sends nothing, and says a search is needed");
+  await close(page);
+  page = await b.open(server.url("fresh-search") + "?query=dirt+bike");
+  await sleep(1500);
+  await close(page);
+  before = server.searches.length;
+  page = await b.open(HOME);
+  await sleep(4000);
   check(server.searches.length === before + 1 && (await local("freshWay")) === null && (await local("freshRecipe")) !== null,
-        `the remembered way got an error: one request, the way forgotten, the recipe kept (${server.searches.length - before})`);
+        `refused again with a new recipe: one request, now the way is forgotten, the recipe kept (${server.searches.length - before})`);
+  await close(page);
+  // a way that works again clears the doubt
+  await b.ev(`chrome.storage.local.set({ freshWay: "B", freshDoubt: true })`, pop.sessionId);
+  await b.ev(`chrome.storage.sync.set({ mySearches: ["dirt bike"] })`, pop.sessionId);
+  await sleep(300);
+  page = await b.open(HOME);
+  await sleep(4000);
+  check((await cards(page)) === 15 && (await local("freshDoubt")) === null, "answered again: the earlier refusal is forgotten");
   await close(page);
 
   // --- no recipe: nothing asked, and the page says what to do ---

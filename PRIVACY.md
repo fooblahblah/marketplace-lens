@@ -48,10 +48,10 @@ details beyond the location string. Results are cached locally to minimize
 requests. Use of these services is subject to their own privacy policies.
 
 **My picks.** On Marketplace's home page, when you open My picks or click
-Check again, the extension sends Facebook's own search request from the page,
-once for each of your "My searches", exactly as the page would if you typed
-them into Marketplace's search box: to facebook.com, with your Facebook
-session. Nothing is sent anywhere else, nothing is sent on a timer or in the
+Check again, the extension sends Facebook's own search request from the page
+for each of your "My searches" (at most 8), built like the one the page sends
+when you type into Marketplace's search box: to facebook.com, with your
+Facebook session. Nothing is sent anywhere else, nothing is sent on a timer or in the
 background, and your session's tokens are never stored or passed on.
 
 The extension also reads and modifies the content of Facebook Marketplace pages

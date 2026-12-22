@@ -1,0 +1,228 @@
+// My picks, the harder cases (found by the review of the first build):
+// Facebook's feed drawn late as one container; leaving the home page while
+// searches or photo checks are out; photo checks sent in batches; many
+// search words; a page slow to make its first request; a tab in the
+// background; settings changed on another page.
+//   node test/picks-edge.test.mjs [extension dir]
+import { resolve } from "node:path";
+import { launch, sleep } from "./cdp.mjs";
+import { startMockServer } from "./mock-server.mjs";
+
+const ext = resolve(process.argv[2] || resolve(import.meta.dirname, ".."));
+const server = startMockServer();
+const b = await launch({ extension: ext, args: server.chromeArgsNoNet });
+let ok = true;
+const check = (cond, msg) => { console.log(`${cond ? "PASS" : "FAIL"}: ${msg}`); if (!cond) ok = false; };
+const HOME = "https://www.facebook.com/marketplace?page=fresh-home";
+// a stand-in for the image filter, in the content scripts' world: answers
+// in 200 ms; with interests asked, listings with an odd id match them
+const FAKE = `(() => {
+  if (globalThis.__img) return "already";
+  const real = chrome.runtime.sendMessage.bind(chrome.runtime);
+  globalThis.__img = { calls: [] };
+  chrome.runtime.sendMessage = (msg, cb) => {
+    if (msg && msg.type === "imageScore") {
+      __img.calls.push({ n: msg.items.length, ids: msg.items.map((i) => i.id), path: location.pathname });
+      setTimeout(() => cb({ results: msg.items.map((it) => ({ id: it.id, blockShare: 0,
+        interestShare: msg.interests && msg.interests.length ? (Number(it.id) % 2 ? 0.9 : 0.1) : undefined })) }), 200);
+      return;
+    }
+    if (msg && msg.type === "imageHealth") { cb && cb({ state: "ready" }); return; }
+    if (msg && msg.type === "imageLearned") { cb && setTimeout(() => cb({ learned: [] }), 5); return; }
+    if (msg && /^imageExample/.test(msg.type)) { cb && setTimeout(() => cb({}), 5); return; }
+    return real(msg, cb);
+  };
+  return "installed";
+})()`;
+try {
+  const pop = await b.open(`chrome-extension://${b.extId}/popup.html`);
+  await sleep(500);
+  const store = (area, o) => b.ev(`chrome.storage.${area}.set(${JSON.stringify(o)})`, pop.sessionId);
+  const local = (key) => b.ev(`chrome.storage.local.get(${JSON.stringify(key)}).then((o) => o[${JSON.stringify(key)}] ?? null)`, pop.sessionId);
+  const close = (page) => b.send("Target.closeTarget", { targetId: page.targetId });
+  const ids = (page) => b.ev(`[...document.querySelectorAll("#mplens-picks .mplens-pick")].map((c) => c.dataset.id)`, page.sessionId);
+  const waits = (page) => b.ev(`document.querySelectorAll("#mplens-picks .mplens-pick-wait").length`, page.sessionId);
+  const text = (page, sel) => b.ev(`(document.querySelector(${JSON.stringify(sel)}) || {}).textContent ?? null`, page.sessionId);
+  const sentSince = (n) => server.searches.slice(n).map((x) => x.query).join(", ");
+  const go = (page, path) => b.ev(`history.pushState({}, "", ${JSON.stringify(path)}); document.body.append(document.createElement("p")); 1`, page.sessionId);
+  const teach = async () => { const p = await b.open(server.url("fresh-search") + "?query=dirt+bike"); await sleep(1500); await close(p); };
+
+  await teach();
+  await store("local", { picksOn: true, freshWay: "B" });
+
+  // --- Facebook draws its feed after the page has loaded, as one container ---
+  let before = server.searches.length;
+  let page = await b.open(HOME + "&oneRow=1500");
+  await sleep(5000);
+  let got = await ids(page);
+  check(got.length === 29 && (await b.ev(`!!document.getElementById("mplens-picks")`, page.sessionId)),
+        `feed drawn late as one row, My picks selected: the switch and the cards are there (${got.length} cards, ${server.searches.length - before} searches)`);
+  // back by Facebook's own navigation, the feed drawn anew as one row
+  await go(page, "/marketplace/category/dates");
+  await b.ev(`document.getElementById("feed").replaceChildren(); 1`, page.sessionId);
+  await sleep(600);
+  await b.ev(`history.pushState({}, "", "/marketplace?page=fresh-home"); row([9001, 9002, 9003, 9004, 9005]); 1`, page.sessionId);
+  await sleep(1500);
+  check((await ids(page)).length === 29 && (await b.ev(`document.querySelector("#mplens-picks .mplens-pick").checkVisibility()`, page.sessionId)),
+        `back on the home page with the feed redrawn as one row: My picks is there (${(await ids(page)).length} cards)`);
+  await close(page);
+  await store("local", { picksOn: false });
+  page = await b.open(HOME + "&oneRow=1500");
+  await sleep(4000);
+  check((await text(page, "#mplens-picks [role=tab][aria-selected=true]")) === "Today's picks", "the same page with Today's picks selected: the switch is there");
+  await close(page);
+
+  // --- photo checks go out together, not one listing at a time ---
+  await store("sync", { imageLearn: false });
+  page = await b.open(HOME);
+  await sleep(2000);
+  await b.evExt(FAKE, page);
+  await store("sync", { imageFilter: true });
+  await sleep(1500);
+  await b.evExt(`__img.calls.length = 0; 1`, page);
+  await b.ev(`[...document.querySelectorAll("#mplens-picks [role=tab]")].find((t) => t.textContent === "My picks").click()`, page.sessionId);
+  await sleep(2500);
+  let calls = await b.evExt(`__img.calls.map((c) => c.n)`, page);
+  check((await ids(page)).length === 29 && (await waits(page)) === 0 && calls.length <= 6 && Math.max(...calls) === 8,
+        `29 listings' photos are checked in a few messages, all drawn within 2.5 s (${(await ids(page)).length} cards; photos a message: ${calls.join(" ")})`);
+  await close(page);
+
+  // --- leaving the home page while photos are being checked: nothing is
+  //     judged by the other page's rules, and nothing waits for good ---
+  await store("sync", { imageInterestsOn: true });
+  await store("local", { picksOn: false });
+  page = await b.open(HOME);
+  await sleep(2000);
+  await b.evExt(FAKE, page);
+  await b.ev(`[...document.querySelectorAll("#mplens-picks [role=tab]")].find((t) => t.textContent === "My picks").click()`, page.sessionId);
+  await sleep(120);                                         // answers in, photo checks out
+  await go(page, "/marketplace/category/fresh-search?query=land+cruiser");
+  await sleep(2500);
+  // (Facebook's own cards on the mock page are 8001-8013)
+  calls = await b.evExt(`__img.calls.filter((c) => c.path !== "/marketplace").flatMap((c) => c.ids).filter((id) => id[0] !== "8")`, page);
+  check(calls.length === 0, `on the search page none of My picks' photos are sent for checking (${calls.join(" ")})`);
+  await go(page, "/marketplace?page=fresh-home");
+  await sleep(4000);
+  got = await ids(page);
+  check(got.length > 0 && got.every((id) => Number(id) % 2 === 1) && (await waits(page)) === 0,
+        `back home: only listings matching the interests are drawn, none still waiting (${got.length} cards, ${got.filter((id) => Number(id) % 2 === 0).length} not matching, ${await waits(page)} placeholders)`);
+  await close(page);
+  await store("sync", { imageInterestsOn: false, imageFilter: false, imageLearn: true });
+  await store("local", { picksOn: true });
+
+  // --- leaving while the first search is out: the other words aren't sent from the other page ---
+  await b.ev(`chrome.storage.local.remove("freshWay")`, pop.sessionId);
+  await store("sync", { mySearches: ["slow bike", "dirt bike", "mountain bike"] });
+  page = await b.open(HOME);
+  await sleep(3000);
+  await go(page, "/marketplace/category/dates");
+  const atLeave = server.searches.length;
+  await sleep(6000);
+  check(server.searches.length === atLeave, `left while the first search was out: nothing sent from the other page (${sentSince(atLeave)})`);
+  before = server.searches.length;
+  await go(page, "/marketplace?page=fresh-home");
+  await sleep(9000);
+  check(sentSince(before).split(", ").sort().join(", ") === "dirt bike, mountain bike, slow bike" && (await ids(page)).length > 15,
+        `back home: the searches are asked again, since they never all went out (${sentSince(before)}; ${(await ids(page)).length} cards)`);
+  await close(page);
+
+  // --- a tab in the background asks nothing until it is looked at ---
+  await store("sync", { mySearches: ["dirt bike", "mountain bike"] });
+  const front = await b.open("about:blank");
+  before = server.searches.length;
+  const { targetId } = await b.send("Target.createTarget", { url: HOME, background: true });
+  const bg = { targetId, sessionId: (await b.send("Target.attachToTarget", { targetId, flatten: true })).sessionId };
+  await sleep(500);
+  await b.send("Target.activateTarget", { targetId: front.targetId });
+  await sleep(3500);
+  const hidden = await b.ev(`document.hidden`, bg.sessionId);
+  check(hidden === true && server.searches.length === before, `a tab in the background sends nothing (hidden: ${hidden}; ${server.searches.length - before} searches)`);
+  await b.send("Target.activateTarget", { targetId: bg.targetId });
+  await sleep(3500);
+  check(server.searches.length === before + 2 && (await ids(bg)).length === 29, `looked at: the searches go out once (${server.searches.length - before})`);
+  await b.send("Target.activateTarget", { targetId: front.targetId });
+  await sleep(800);
+  await b.send("Target.activateTarget", { targetId: bg.targetId });
+  await sleep(1500);
+  check(server.searches.length === before + 2, "hidden and shown again: nothing more");
+  await close(bg); await close(front);
+
+  // --- many search words: only the first eight are asked ---
+  await store("sync", { mySearches: ["dirt bike", "mountain bike", "emoto", "odd bike", "far bike", "nothing", "w7", "w8", "w9", "w10", "w11", "w12"] });
+  before = server.searches.length;
+  page = await b.open(HOME);
+  await sleep(4000);
+  check(server.searches.length === before + 8 && /first 8/.test((await text(page, "#mplens-picks .mplens-picks-status")) || ""),
+        `twelve search words: eight requests, and the page says so (${server.searches.length - before}; ${await text(page, "#mplens-picks .mplens-picks-status")})`);
+  await close(page);
+  await store("sync", { mySearches: ["dirt bike", "mountain bike"] });
+
+  // --- a page slow to load makes its first request late: the search waits for it ---
+  before = server.searches.length;
+  page = await b.open(HOME + "&slowLoad=4000&feedAt=7500");
+  await sleep(6500);
+  check(server.searches.length === before && (await ids(page)).length === 0, "page still loading, no request of Facebook's yet: nothing sent, nothing given up");
+  await sleep(4000);
+  check(server.searches.length === before + 2 && (await ids(page)).length === 29, `once the page has made a request the searches go out (${server.searches.length - before}; ${(await ids(page)).length} cards)`);
+  await close(page);
+
+  // --- a page that never made a request: coming back to it asks again ---
+  before = server.searches.length;
+  page = await b.open(HOME + "&noFeed=1");
+  await sleep(7000);
+  check(server.searches.length === before && /couldn't get listings/.test((await text(page, "#mplens-picks .mplens-picks-note")) || ""), "no request of Facebook's within 5 s of loading: nothing sent, the page says so");
+  await b.ev(`(() => { const x = new XMLHttpRequest(); x.open("POST", "/api/graphql/");
+    x.send(new URLSearchParams({ fb_dtsg: "TESTTOKEN", lsd: "LSDTOKEN", fb_api_req_friendly_name: "SomethingElse", doc_id: "5", mock_response: "{}" }).toString()); })(); 1`, page.sessionId);
+  await go(page, "/marketplace/category/dates");
+  await sleep(500);
+  await go(page, "/marketplace?page=fresh-home&noFeed=1");
+  await sleep(3000);
+  check(server.searches.length === before + 2 && (await ids(page)).length === 29 && (await local("freshWay")) === "B",
+        `come back to after the page has made one: asked again, answered (${server.searches.length - before}; ${(await ids(page)).length} cards)`);
+  await close(page);
+
+  // --- settings changed on another Marketplace page count on return ---
+  page = await b.open(HOME);
+  await sleep(4000);
+  await go(page, "/marketplace/category/dates");
+  await sleep(500);
+  before = server.searches.length;
+  await store("sync", { keywordsExclude: ["mountain"], mySearches: ["dirt bike", "mountain bike", "emoto"] });
+  await sleep(800);
+  await go(page, "/marketplace?page=fresh-home");
+  await sleep(1500);
+  got = await ids(page);
+  check(got.length === 15 && got.every((id) => id[0] === "1") && /Check again/.test((await text(page, "#mplens-picks .mplens-picks-status")) || "") && server.searches.length === before,
+        `a keyword and a search word changed elsewhere: back home the keyword applies and the page says to check again (${got.length} cards; ${await text(page, "#mplens-picks .mplens-picks-status")})`);
+  await close(page);
+  await store("sync", { keywordsExclude: [], mySearches: ["dirt bike", "mountain bike"] });
+
+  // --- ×, a filter change while the Undo toast is up, Undo: the card is back ---
+  page = await b.open(HOME);
+  await sleep(4000);
+  got = await ids(page);
+  await b.ev(`document.querySelector('#mplens-picks .mplens-pick[data-id="${got[2]}"] .mplens-pick-x').click()`, page.sessionId);
+  await sleep(300);
+  await store("sync", { priceMax: 50000 });
+  await sleep(700);
+  await b.ev(`document.querySelector("#mplens-toast button").click()`, page.sessionId);
+  await sleep(800);
+  check((await ids(page)).includes(got[2]) && (await ids(page)).length === got.length, `×, then a filter changed, then Undo: the card is back (${(await ids(page)).length} of ${got.length})`);
+  await store("sync", { priceMax: null });
+  await sleep(500);
+
+  // --- Check again with a slow search: the status doesn't say "0 listings" over the old cards ---
+  await store("sync", { mySearches: ["slow bike"] });
+  await sleep(500);
+  await b.ev(`document.querySelector("#mplens-picks .mplens-picks-again").click()`, page.sessionId);
+  await sleep(1500);
+  const during = await text(page, "#mplens-picks .mplens-picks-status");
+  check((await ids(page)).length === got.length && /^Checking again/.test(during || ""), `while Check again waits, the old cards stay and the status says so (${(await ids(page)).length} cards; ${during})`);
+  await close(page);
+} catch (e) {
+  console.error("FAILED:", e.stack || e.message);
+  ok = false;
+} finally {
+  b.kill(); server.close();
+}
+process.exit(ok ? 0 : 1);

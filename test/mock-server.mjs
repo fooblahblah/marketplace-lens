@@ -51,6 +51,12 @@ export function startMockServer(port = 8765, { photosDir } = {}) {
         });
         return;
       }
+      // /slow?ms=<n>: a picture that takes that long (holds a page's load event back)
+      if (path === "/slow") {
+        const ms = Number(new URL(req.url, "https://x").searchParams.get("ms")) || 0;
+        setTimeout(() => { res.writeHead(200, { "Content-Type": "image/gif" }); res.end(Buffer.from("R0lGODlhAQABAAAAACw=", "base64")); }, ms);
+        return;
+      }
       // /marketplace (no slash, where Facebook's top-bar button leads) serves ?page=<name>
       const name = path === "/marketplace" ? new URL(req.url, "https://x").searchParams.get("page")
                                            : path.split("/").filter(Boolean).pop();
@@ -61,5 +67,8 @@ export function startMockServer(port = 8765, { photosDir } = {}) {
     });
   server.listen(port);
   return { url: (name) => `https://www.facebook.com/marketplace/category/${name}`, close: () => server.close(), searches,
-           chromeArgs: ["--ignore-certificate-errors", `--host-resolver-rules=MAP www.facebook.com 127.0.0.1:${port}, MAP scontent.xx.fbcdn.net 127.0.0.1:${port}`] };
+           chromeArgs: ["--ignore-certificate-errors", `--host-resolver-rules=MAP www.facebook.com 127.0.0.1:${port}, MAP scontent.xx.fbcdn.net 127.0.0.1:${port}`],
+           // every host is the mock: nothing leaves this machine (a test that
+           // turns the image filter on would otherwise start the model's download)
+           chromeArgsNoNet: ["--ignore-certificate-errors", `--host-resolver-rules=MAP * 127.0.0.1:${port}`] };
 }

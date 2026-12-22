@@ -245,6 +245,13 @@ first, Fresh afterwards as another tab on the same grid.**
   - A listing whose photo can't be checked (filter not working) or whose
     title can't be read yet is drawn after 10 s anyway; the first kind is
     counted in "weren't checked".
+  - After a review of the first build: at most 8 search words are asked;
+    nothing is judged or sent away from the home page (a run cut short is
+    asked again on return); a refusal by Facebook forgets the recipe, not
+    the way that had worked, so nothing more is sent until a search page
+    has been seen again; the wait for a request of Facebook's to copy is
+    counted from when the page has loaded; the photos of all listings go
+    for checking together.
 - **To find out while building:** whether "Suggested" can be read past 15
   (the debug report says how many pages each search gave); whether a price
   band gives a "Suggested" search another 15.

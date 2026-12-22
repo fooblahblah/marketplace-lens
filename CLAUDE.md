@@ -105,18 +105,31 @@ the features; this file is the working context.
     sort removed for "Suggested", day list = `recency` days or 7, price
     bounds and category cleared) and sends it with the session's parameters,
     which never leave that script: way **B** copies them (and the headers)
-    from Facebook's latest GraphQL request on the page, waiting up to 5 s
-    for one; **A2** / **A** read the page's modules (`window.require`);
+    from Facebook's latest GraphQL request on the page, waiting for one
+    until 5 s after the page has loaded (asked as the page opens, it gave
+    up before Facebook's first request); **A2** / **A** read the page's modules (`window.require`);
     **C** is B with plain headers. The way that worked is remembered
     (`freshWay`; on the real page B answered, the others are untested). With
     none remembered the first word is asked alone and the rest only if a way
     worked (a refused recipe costs 4 requests, not 4 a word). Every search
-    of a run refused: the way is forgotten, next time the recipe
-    (`core.refused`). "Nothing found" (an answer with `data` and no error)
-    is not a refusal.
+    of a run refused (`core.refused`): the recipe is forgotten, so nothing
+    more is sent until a search page has taught a new one; a way that has
+    worked is kept (the untried shapes aren't what to send to a Facebook
+    that is refusing) and forgotten only if refused again with the new
+    recipe (storage.local `freshDoubt`). "Nothing found" (an answer with
+    `data` and no error) is not a refusal. At most 8 search words are asked
+    (`MAX_WORDS`). `page-hooks.js` sends only from the home page's address,
+    and only Facebook's search query (the recipe's friendly name).
   - Facebook is asked only when My picks is opened (the switch, or a visit
-    with it selected) with the tab in front, or on **Check again**: never on
-    a timer, in a hidden tab, or because a setting changed. A filter change
+    with it selected, or the extension switched on there) with the tab in
+    front, or on **Check again**: never on a timer, in a hidden tab, from
+    another page, or because a setting changed. A run whose searches didn't
+    all go out (the page left or the tab hidden meanwhile, no request of
+    Facebook's to copy yet) is asked again when the page is next come to
+    (`retry`). Away from the home page a run is frozen (`step` returns):
+    on a search page the interests don't apply, and listings judged there
+    were drawn for good (review, Dec 22 2026: 14 of 28 cards). Settings
+    changed meanwhile are applied on return. A filter change
     judges again what is there (`rejudge`); changed search words (or a
     longer "Listed within") only mark the run stale ("click Check again"):
     the settings save while you type, and each save would have searched for
@@ -130,7 +143,10 @@ the features; this file is the working context.
     show / hide + reason / pending. A listing is drawn once every check has
     passed it and then stays until ×: nothing is shown and taken away, and
     drawn cards never move (late answers and late verdicts append; the queue
-    is drawn in order up to the first listing still being checked). Where a
+    is drawn in order up to the first listing still being checked). The
+    listings behind that one are judged once straight away (`warm`), so
+    their photos go for checking 8 a message: one at a time, 29 listings
+    took 6 s with a filter answering in 0.2 s. Where a
     card of Facebook's is shown while the image filter is down or its title
     unread and hidden later, `judge` says pending with `wait: "down"` /
     `"title"`, and My picks draws it anyway after 10 s (`PHOTO_WAIT_MS`),
@@ -142,7 +158,10 @@ the features; this file is the working context.
     are `display: none`. The marker must be hidden itself: outside the rows'
     parent it sat below My picks' grid, came into range at the end of the
     page and Facebook loaded for ever (mock: 3 → 40 requests).
-    `pauseFeed` stops `moveLoadMarker` drawing it closer.
+    `pauseFeed` stops `moveLoadMarker` drawing it closer. None of this
+    unless `#mplens-picks` is in the page: it is placed by Facebook's rows
+    (`place`, told of each new row after the row has its class), and a
+    feed drawn late as one container once left the page blank.
   - The pill and the hidden list are My picks' while it shows
     (`setPillCounts`, `setHiddenSource`: "n new · m hidden", each left-out
     listing with its reason, Show / Always). × = `core.dismiss` (same
@@ -249,12 +268,18 @@ the features; this file is the working context.
 Headless Chrome over CDP (`test/cdp.mjs`, no dependencies), with an HTTPS mock
 of www.facebook.com and of Facebook's photo host (`test/mock-server.mjs`,
 `test/pages/*.html`). Run with node, e.g. `node test/holes.test.mjs`.
-- `fresh-request`, `picks-pool` (plain node, no browser), `fresh-ask`, `picks`
-  (mock search answers: `test/fresh-fixtures.mjs`; home page
+- `fresh-request`, `picks-pool` (plain node, no browser), `fresh-ask`, `picks`,
+  `picks-edge` (mock search answers: `test/fresh-fixtures.mjs`; home page
   `test/pages/fresh-home.html` at `/marketplace?page=fresh-home`),
   `picks-engine` (the real model: needs `vendor/` and `lab/photos/`, else
-  prints SKIP; passed on WebGPU here Dec 22 2026). Headless Chrome never
-  hides a tab, so "asks only with the tab in front" is untested.
+  prints SKIP; passed on WebGPU here Dec 22 2026). `picks-edge` has the
+  cases a review found: the feed drawn late as one row, leaving the page
+  mid-run, a tab in the background (`Target.createTarget` with
+  `background: true`, then another tab activated: `document.hidden` is
+  true), a slow page. `b.evExt` (`test/cdp.mjs`) evaluates in the content
+  scripts' world, e.g. to stand in for the image filter. These tests map
+  every host to the mock (`chromeArgsNoNet`): turning the image filter on
+  would otherwise start the model's download where WebGPU works.
 - `holes`, `partial-row`, `load-marker`, `lookahead`, `load-cycles`, `idle`, `dates`, `recency`, `settings-scroll`, `pending-holes`, `layout-heal`, `sort`, `onoff`, `settings-sync`, `repeats`, `launcher-drag`, `widget-away`, `marketplace-address`,
   `engine-start`, `engine`, `engine-loading` (the last two need `vendor/` and
   `lab/photos/`, WebGPU flags below, and download the 372 MB model each run),
@@ -289,7 +314,8 @@ doing anything: each leaves a hole on screen until the next match fills it),
 `picks` (My picks: each search's state, listing count, time, way and
 whether Facebook offers a next page; what was drawn and left out by reason;
 each listing with its age, decision and photo / title scores) and `fresh`
-(the recipe's age and the remembered way; no tokens, no search area),
+(the recipe's age, the remembered way and whether it was refused once; no
+tokens, no search area),
 and the engine's stats, recent requests and `loads` (how long each model
 took to load, by step). Ask the owner for one rather than
 guessing; mock pages behave differently from Facebook. In debug mode the page

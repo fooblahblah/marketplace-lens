@@ -21,11 +21,11 @@ While the strict radius is geocoding cities, the pill spins and reads **"filteri
 
 Facebook's "Today's picks" loads about a dozen mostly unrelated listings every few seconds. **My picks** is a second view of Marketplace's home page, picked with the switch the extension adds above the listings: `My picks | Today's picks` (your choice is remembered).
 
-- It runs each of your **My searches** (settings → My picks; one per line, e.g. `dirt bike`, `mountain bike`, `ktm 300`) as a Facebook search, all at once, and shows the results together: about 15 listings per search, in a second or two, newest first.
+- It runs each of your **My searches** (settings → My picks; one per line, e.g. `dirt bike`, `mountain bike`, `ktm 300`) as a Facebook search, all at once, and shows the results together: about 15 listings per search, newest first. The answers take a second or two; with the image filter on, the photos are then checked before anything is drawn. Up to 8 searches are used.
 - Every filter applies before a listing is drawn, including the image filter and your interests, so nothing appears and then vanishes. What was left out is in the pill's "hidden" list, with the reason and a Show button.
 - Listings posted since you last looked sit above a "New since …" line, and the pill counts them.
 - × dismisses a listing as on Facebook's grid. A click opens the listing in a new tab.
-- Facebook is asked only when you open My picks or click **Check again**: one request per search. Never on a timer or in the background. Changing a filter judges again what is already there; changing your searches waits for Check again.
+- Facebook is asked only when you open My picks or click **Check again**: one request per search (the very first time, up to four for the first search while it finds out what Facebook accepts). Never on a timer or in the background. If Facebook refuses the searches, nothing more is sent until you have run a search on Facebook yourself again. Changing a filter judges again what is already there; changing your searches waits for Check again.
 - The first time, My picks needs to have seen one Facebook search: search for anything from Marketplace's search box, scroll once, then go back to the home page. (It learns what Facebook's search request looks like from that, and keeps it in this browser.)
 
 It uses Facebook's own "Suggested" order. Sorted newest first, Facebook's searches return about 100 results that are only loosely related to the words, then unrelated new listings, so that order isn't used.

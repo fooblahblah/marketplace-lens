@@ -287,11 +287,12 @@
   async function loadState() {
     const [s, local] = await Promise.all([
       chrome.storage.sync.get(DEFAULTS),
-      chrome.storage.local.get(["geoCenter", "dismissed", "allowed", "ruleCache", "learnedCache", "freshRecipe", "freshWay", "picksOn"])
+      chrome.storage.local.get(["geoCenter", "dismissed", "allowed", "ruleCache", "learnedCache", "freshRecipe", "freshWay", "freshDoubt", "picksOn"])
     ]);
     picksSelected = !!local.picksOn;
     freshRecipe = local.freshRecipe || null;
     freshWay = local.freshWay || null;
+    freshDoubt = !!local.freshDoubt;
     settings = { ...DEFAULTS, ...s };
     const lc = local.learnedCache;
     if (lc && lc.engine === "browser" && Array.isArray(lc.list)) {     // not the old GPU server's
@@ -403,6 +404,7 @@
     if (area !== "local") return;
     if (changes.freshRecipe) freshRecipe = changes.freshRecipe.newValue || null;
     if (changes.freshWay) freshWay = changes.freshWay.newValue || null;
+    if (changes.freshDoubt) freshDoubt = !!changes.freshDoubt.newValue;
     if (changes.geoCenter) {
       center = changes.geoCenter.newValue || null;
       settingsChanged();
@@ -442,6 +444,7 @@
   let picksSelected = false;         // My picks is the home page's view (picks.js; storage.local "picksOn")
   let freshRecipe = null;            // { url, doc_id, variables, …, at }
   let freshWay = null;               // where the session's parameters came from when it last worked: A, A2, B, C
+  let freshDoubt = false;            // that way was refused once since ("freshDoubt")
   const RECIPE_FIELDS = ["url", "doc_id", "variables", "fb_api_req_friendly_name", "fb_api_caller_class", "server_timestamps"];
   // the search itself, whichever page of it was asked
   const recipeSearch = (r) => {
@@ -479,6 +482,7 @@
   function askFresh({ query, cursor = null, sort = null, price = null }) {
     const none = (error) => ({ way: null, tried: [], listings: [], endCursor: null, hasNext: false, error });
     if (!freshRecipe) return Promise.resolve(none("no recipe"));
+    if (!onHome() || document.hidden) return Promise.resolve(none("left the page"));
     const recipe = {};
     for (const k of RECIPE_FIELDS) if (k in freshRecipe) recipe[k] = freshRecipe[k];
     const reqId = `${Date.now()}-${++freshSeq}`;
@@ -487,9 +491,11 @@
       const finish = (a) => {
         clearTimeout(timer);
         freshWaiting.delete(reqId);
-        if (!Array.isArray(a.listings)) a.listings = [];
+        // (the answer came through a page event: taken for no more than it should be)
+        a.listings = Array.isArray(a.listings) ? a.listings.filter((l) => l && typeof l.id === "string" && /^\d+$/.test(l.id)) : [];
         if (!Array.isArray(a.tried)) a.tried = [];
         if (a.way && a.way !== freshWay) { freshWay = a.way; try { chrome.storage.local.set({ freshWay }); } catch (err) {} }
+        if (a.way && freshDoubt) { freshDoubt = false; try { chrome.storage.local.remove("freshDoubt"); } catch (err) {} }
         resolve(a);
       };
       freshWaiting.set(reqId, finish);
@@ -499,17 +505,26 @@
   }
 
   // Facebook refused every search of a run (answered, but with an error or
-  // something else): first the remembered way of getting the session's
-  // parameters is forgotten, so the next run tries them all; if that was
-  // already so, the recipe: the next search page teaches a new one. Not for
-  // searches that were never sent (no parameters yet, the page left).
+  // something else). The recipe is forgotten: nothing more is sent until a
+  // search page of Facebook's own has taught a new one. A way of getting
+  // the session's parameters that has worked is kept: when Facebook is
+  // refusing, the other ways (other shapes of request) aren't what to send
+  // next. Only if it is refused again with the new recipe is it forgotten
+  // (the recipe kept), and the next run's first search tries them all. Not
+  // for searches that were never sent (no parameters yet, the page left).
   function freshRefused() {
-    if (freshWay) { freshWay = null; try { chrome.storage.local.remove("freshWay"); } catch (err) {} }
-    else { freshRecipe = null; try { chrome.storage.local.remove("freshRecipe"); } catch (err) {} }
+    if (freshWay && freshDoubt) {
+      freshWay = null; freshDoubt = false;
+      try { chrome.storage.local.remove(["freshWay", "freshDoubt"]); } catch (err) {}
+      return;
+    }
+    if (freshWay) { freshDoubt = true; try { chrome.storage.local.set({ freshDoubt: true }); } catch (err) {} }
+    freshRecipe = null;
+    try { chrome.storage.local.remove("freshRecipe"); } catch (err) {}
   }
   function freshReport() {
     return { recipe: freshRecipe && { ageMinutes: Math.round((Date.now() - freshRecipe.at) / 60000), query: freshRecipe.fb_api_req_friendly_name },
-             way: freshWay };
+             way: freshWay, wayRefusedOnce: freshDoubt };
   }
 
   function settingsChanged() {
@@ -1139,6 +1154,7 @@
     imgVerdicts.clear();
     ruleGen++;
     fullPass();
+    tell(recheckFns, null);
   }
 
   function reprocessIds(ids) {
@@ -1886,11 +1902,11 @@
    * checked, content.css keeps it transparent, like an unchecked card. */
   function checkRow(row) {
     if (!row.classList.contains("mplens-row")) {
+      row.classList.add("mplens-row");            // before telling: My picks looks for the rows
       rowWatch.observe(row);
       markDirty("new row");
-      tell(feedFns);
+      tell(feedFns, row);
     }
-    row.classList.add("mplens-row");
     for (const child of row.children) {
       if (hasCard(child)) {
         if (child.dataset.mplensTile !== "card") child.dataset.mplensTile = "card";
@@ -2718,7 +2734,7 @@
   // "title": the caller decides how long to wait before showing it anyway.
   function judgeListing(l) {
     const id = l.id;
-    if (allowed[id]) return { state: "show" };
+    if (allowed[id]) return { state: "show", always: true };
     if (dismissed[id]) return { state: "hide", reason: "dismissed" };
     if (l.sold) return { state: "hide", reason: "sold" };
     if (l.t != null) listedAt.set(id, l.t);
@@ -2729,8 +2745,10 @@
                 text: [l.priceText, l.title, l.place].filter(Boolean).join(" · ").toLowerCase() };
     // evaluateRules, not evaluate: a search's answer has each listing's date
     // (or the listing has none), so nothing waits for one
+    // (a rejection isn't remembered for Facebook's card of the same listing:
+    // that card has more text for the keywords to match)
     const r = evaluateRules(d, id);
-    if (r.hide) { if (r.cacheable) rememberRejection(id); return { state: "hide", reason: r.reason }; }
+    if (r.hide) return { state: "hide", reason: r.reason };
     // the photo is checked while a place is still being looked up
     const img = settings.imageFilter ? imageCheckUrl(id, () => (fbPhoto(l.photo) ? l.photo : undefined), l.title || "") : SHOW;
     if (img.hide) return { state: "hide", reason: img.reason };
@@ -2755,7 +2773,7 @@
     onSettings: (fn) => { settingsFns.push(fn); },
     // called once the settings are loaded and the page is there, and on every address change
     onPage: (fn) => { pageFns.push(fn); },
-    // called when Facebook's grid gets a new row
+    // fn(row): called when Facebook's grid gets a new row
     onFeed: (fn) => { feedFns.push(fn); },
     isHome: () => ready && !!settings.enabled && onHome(),
     ask: askFresh, hasRecipe: () => !!freshRecipe, way: () => freshWay, refused: freshRefused,

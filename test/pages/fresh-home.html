@@ -7,7 +7,10 @@
      (not with &noFeed=1). With &loader=1 it also loads more like Facebook:
      an empty marker after the feed, watched 1000px ahead; each time it
      comes into range a request is sent and a row and a new marker are
-     added (window.feedLoads counts them, at most 40). -->
+     added (window.feedLoads counts them, at most 40). &oneRow=<ms>: the
+     feed is drawn that long after loading, as one row of ten cards.
+     &feedAt=<ms>: when the page's own request is sent (default 1000).
+     &slowLoad=<ms>: the page's load event comes that late. -->
 <html><head><meta charset="utf-8"><style>
 body { margin: 0; font: 14px sans-serif } #feed { width: 1282px }
 .row { display: flex; flex-wrap: wrap; margin: -4px }
@@ -33,21 +36,26 @@ function row(ids) {
   const wrap = document.createElement("div"); wrap.append(r);
   document.getElementById("feed").append(wrap);
 }
-row([8001, 8002, 8003, 8004, 8005]);
-row([8006, 8007, 8008, 8009, 8010]);
-if (!new URLSearchParams(location.search).has("noFeed")) setTimeout(() => {
+const Q = new URLSearchParams(location.search);
+if (Q.has("slowLoad")) { const i = new Image(); i.src = "/slow?ms=" + Number(Q.get("slowLoad")); document.body.append(i); }
+if (Q.has("oneRow")) setTimeout(() => row([8001, 8002, 8003, 8004, 8005, 8006, 8007, 8008, 8009, 8010]), Number(Q.get("oneRow")));
+else {
+  row([8001, 8002, 8003, 8004, 8005]);
+  row([8006, 8007, 8008, 8009, 8010]);
+}
+if (!Q.has("noFeed")) setTimeout(() => {
   const x = new XMLHttpRequest();
   x.open("POST", "/api/graphql/");
   x.setRequestHeader("Content-Type", "application/x-www-form-urlencoded");
   x.setRequestHeader("X-FB-Friendly-Name", "MarketplaceCometBrowseFeedLightPaginationQuery");
   x.setRequestHeader("X-FB-LSD", "LSDTOKEN");
-  x.addEventListener("load", () => row([8011, 8012, 8013]));
+  x.addEventListener("load", () => { if (!Q.has("oneRow")) row([8011, 8012, 8013]); });
   x.send(new URLSearchParams({
     av: "1", __user: "1", __a: "1", fb_dtsg: "TESTTOKEN", jazoest: "25", lsd: "LSDTOKEN", __spin_r: "9",
     fb_api_req_friendly_name: "MarketplaceCometBrowseFeedLightPaginationQuery", variables: "{}", doc_id: "111",
     mock_response: JSON.stringify({ data: { feed: { edges: [8011, 8012, 8013].map((id) => ({ node: { listing: listing(id) } })) } } })
   }).toString());
-}, 1000);
+}, Number(Q.get("feedAt")) || 1000);
 if (new URLSearchParams(location.search).has("loader")) {
   window.feedLoads = 0;
   let next = 8100;

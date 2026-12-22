@@ -22,6 +22,7 @@ export async function launch({ extension, chrome = process.env.MPLENS_CHROME || 
   const out = proc.stdio[3], inp = proc.stdio[4];
   let id = 0, buf = "";
   const waiters = new Map();
+  const isolated = new Map();          // sessionId -> the extension's world in that page (its latest document)
   inp.on("data", (d) => {
     buf += d.toString();
     let i;
@@ -29,6 +30,10 @@ export async function launch({ extension, chrome = process.env.MPLENS_CHROME || 
       const msg = JSON.parse(buf.slice(0, i));
       buf = buf.slice(i + 1);
       if (msg.id && waiters.has(msg.id)) { waiters.get(msg.id)(msg); waiters.delete(msg.id); }
+      else if (msg.method === "Runtime.executionContextCreated") {
+        const c = msg.params.context;
+        if (c.auxData && c.auxData.type === "isolated" && /^chrome-extension:/.test(c.origin || "")) isolated.set(msg.sessionId, c.id);
+      }
     }
   });
 
@@ -40,8 +45,8 @@ export async function launch({ extension, chrome = process.env.MPLENS_CHROME || 
       out.write(JSON.stringify(m) + "\0");
     });
   }
-  async function ev(expression, sessionId) {
-    const r = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, sessionId);
+  async function ev(expression, sessionId, contextId) {
+    const r = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true, ...(contextId ? { contextId } : {}) }, sessionId);
     if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails.exception?.description || r.exceptionDetails));
     return r.result.value;
   }
@@ -51,11 +56,20 @@ export async function launch({ extension, chrome = process.env.MPLENS_CHROME || 
     if (url !== "about:blank") await send("Page.navigate", { url }, sessionId);
     return { targetId, sessionId };
   }
+  // evaluate in the content scripts' world of a page (to stand in for
+  // something the extension calls, e.g. chrome.runtime.sendMessage)
+  const watched = new Set();
+  async function evExt(expression, page) {
+    if (!watched.has(page.sessionId)) { watched.add(page.sessionId); await send("Runtime.enable", {}, page.sessionId); await sleep(100); }
+    const c = isolated.get(page.sessionId);
+    if (!c) throw new Error("the extension has no world in this page (yet)");
+    return ev(expression, page.sessionId, c);
+  }
   function kill() {
     proc.kill();
     if (!keep) setTimeout(() => rmSync(profile, { recursive: true, force: true }), 500);
   }
 
   const extId = extension ? (await send("Extensions.loadUnpacked", { path: extension })).id : null;
-  return { send, ev, open, kill, sleep, extId };
+  return { send, ev, evExt, open, kill, sleep, extId };
 }
