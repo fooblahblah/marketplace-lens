@@ -1,6 +1,8 @@
-// What the mock Facebook answers to a Marketplace search request (Fresh:
-// test/fresh-ask.test.mjs). Like Facebook: 24 listings a page, newest
-// first, and after a search's real results the pages go on with unrelated
+// What the mock Facebook answers to a Marketplace search request (My picks
+// and Fresh: test/fresh-ask.test.mjs, test/picks.test.mjs). Like Facebook:
+// in its own "Suggested" order (no sort asked) a search gives 15 listings
+// in no order of age and nothing after them; newest first, 24 listings a
+// page, and after a search's real results the pages go on with unrelated
 // brand-new listings ("padding"). A request without the test session's
 // token or with another query id gets Facebook's error document.
 export const SEARCH_QUERY = "CometMarketplaceSearchContentPaginationQuery";
@@ -19,14 +21,43 @@ const mountain = Array.from({ length: 30 }, (_, i) => (i === 4 ? dirt[4] : mk(20
 // ("<words> $": asked with a lower price bound): 60 listings over 40 hours
 const ktm = Array.from({ length: 40 }, (_, i) => mk(3001 + i, `KTM ${i + 1}`, 600 + i * 13277));
 const dirtDear = Array.from({ length: 60 }, (_, i) => mk(4001 + i, `Dirt bike, dear ${i + 1}`, 3600 + i * 2380, { price: 4000 + i * 50 }));
-export const FIXTURES = { "dirt bike": dirt, "mountain bike": mountain, "ktm": ktm, "dirt bike $": dirtDear };
+// My picks (test/picks.test.mjs)
+const emoto = Array.from({ length: 15 }, (_, i) => mk(5001 + i, `Emoto ${i + 1}`, 900 + i * 2100));
+const slow = Array.from({ length: 6 }, (_, i) => mk(6001 + i, `Slow bike ${i + 1}`, 300 + i * 5000));
+const PHOTO = (id) => `https://scontent.xx.fbcdn.net/photos/${id}.jpg`;
+const odd = [
+  mk(7001, "Plain bike", 1000),
+  mk(7002, "No photo, price or place", 2000, { photo: null, price: null, place: null }),
+  mk(7003, '<img src=x onerror="window.pwned=1">', 3000),
+  mk(7004, "Photo from elsewhere", 4000, { photo: "https://example.com/x.jpg" }),
+  mk(7005, "Sold bike", 5000, { sold: true }),
+  mk(7006, "Pending bike", 6000, { pending: true }),
+  mk(7007, "Shipped bike", 7000, { delivery: ["SHIPPING_ONSITE"] }),
+  mk(7008, "Twin bike", 8000, { price: 500 }),
+  mk(7009, "Twin bike", 9000, { price: 500 }),
+  mk(7010, "No date", 0, { noDate: true })
+];
+const far = [
+  mk(7101, "Near and cheap", 1000, { price: 50 }),
+  mk(7102, "Near and dear", 2000, { price: 5000 }),
+  mk(7103, "Far and cheap", 3000, { price: 50, place: "Salt Lake City, UT" }),
+  mk(7104, "Bike parts", 4000, { price: 50 }),
+  mk(7105, "Old and cheap", 30 * 3600, { price: 50 })
+];
+// test/picks-engine.test.mjs: real photos from lab/photos (served by the mock photo host)
+const photoBike = ["dirt_bike_01", "dirt_bike_02", "mountain_bike_01", "mountain_bike_02", "sofa_01", "cat_01"]
+  .map((f, i) => mk(7201 + i, "Thing " + (i + 1), 1000 + i * 1000, { photo: PHOTO(f) }));
+export const FIXTURES = { "dirt bike": dirt, "mountain bike": mountain, "ktm": ktm, "dirt bike $": dirtDear,
+                          "emoto": emoto, "slow bike": slow, "odd bike": odd, "far bike": far, "photo bike": photoBike, "nothing": [] };
+// how long the mock waits before answering a search
+export const SEARCH_DELAY_MS = { "slow bike": 6000 };
 
 const padding = (k) => mk(990000 + k, `Plumber ${k}`, 60 + (k % 10) * 60, { place: "Aurora, CO" });
 const ERROR = JSON.stringify({ error: 1357004, errorSummary: "Sorry, something went wrong", errorDescription: "Please try again" });
 
 function fbListing(f, nowS) {
   const [city, state] = f.place ? f.place.split(", ") : [];
-  const l = { __typename: "GroupCommerceProductItem", id: f.id, marketplace_listing_title: f.title, creation_time: nowS - f.ageS,
+  const l = { __typename: "GroupCommerceProductItem", id: f.id, marketplace_listing_title: f.title, creation_time: f.noDate ? null : nowS - f.ageS,
               is_sold: f.sold, is_pending: f.pending, is_hidden: false, is_live: true, delivery_types: f.delivery,
               marketplace_listing_category_id: "807311116002614", marketplace_listing_seller: { name: "Seller " + f.id } };
   if (f.price != null) l.listing_price = { amount: f.price.toFixed(2), formatted_amount: "$" + f.price.toLocaleString("en-US") };
@@ -49,6 +80,7 @@ export function describeSearch(params) {
 export function searchAnswer(params) {
   if (params.get("fb_dtsg") !== TOKEN || params.get("doc_id") !== DOC_ID) return ERROR;
   const { query, cursor, sort, priceMin } = describeSearch(params);
+  if (query === "broken bike") return ERROR;
   const m = /^p(\d+)$/.exec(cursor || "");
   const page = m ? Number(m[1]) : 0;
   const nowS = Math.round(Date.now() / 1000);

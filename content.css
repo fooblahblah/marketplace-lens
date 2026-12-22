@@ -378,3 +378,51 @@ html .mplens-ghost.mplens-filler > * { visibility: hidden !important; }
 #mplens-launcher.mplens-warn { color: #f5b7b1; border-color: #c0392b; box-shadow: 0 4px 16px rgba(0,0,0,.32), 0 0 0 3px rgba(192,57,43,.18); }
 #mplens-launcher.mplens-warn .mplens-mark { color: #e57367; }
 .mplens-hp-warn { margin-top: 8px; font-weight: 500; font-size: 12px; line-height: 1.35; color: #f5b7b1; }
+
+/* ---------- My picks (picks.js) ----------
+ * On Marketplace's home page: a switch above Facebook's grid, and a grid of
+ * the extension's own, filled from its searches. While My picks shows,
+ * Facebook's rows and its load marker are not drawn: a marker that isn't
+ * drawn never comes into range, so Facebook stops loading. */
+html.mplens-picks-on.mplens-picks-ready .mplens-row,
+html.mplens-picks-on.mplens-picks-ready [data-mplens-sentinel],
+html.mplens-picks-on.mplens-picks-ready .mplens-fb-feed { display: none !important; }
+#mplens-picks {
+  display: block; box-sizing: border-box; width: 100%; flex: 0 0 100%; padding: 8px 4px 16px;
+  font: 400 15px/20px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  color: var(--primary-text, #050505);
+}
+html:not(.mplens-picks-on) #mplens-picks { padding-bottom: 4px; }
+.mplens-picks-bar { display: flex; align-items: center; gap: 12px; height: 36px; margin-bottom: 8px; }
+.mplens-picks-tabs { display: flex; flex: none; padding: 2px; border-radius: 18px; background: var(--secondary-button-background, rgba(128, 128, 128, 0.16)); }
+.mplens-picks-tabs button {
+  all: unset; box-sizing: border-box; padding: 6px 14px; border-radius: 16px; cursor: pointer;
+  font-family: inherit; font-weight: 600; font-size: 14px; line-height: 20px; color: var(--secondary-text, #65676b);
+}
+.mplens-picks-tabs button[aria-selected="true"] { background: var(--surface-background, #fff); color: var(--primary-text, #050505); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2); }
+.mplens-picks-tabs button:focus-visible { outline: 2px solid var(--accent, #1877f2); }
+/* one line, whatever it says: a taller bar would move the cards under it */
+.mplens-picks-status { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; color: var(--secondary-text, #65676b); }
+html:not(.mplens-picks-on) .mplens-picks-status, html:not(.mplens-picks-on) .mplens-picks-note, html:not(.mplens-picks-on) .mplens-picks-grid { display: none; }
+.mplens-picks-note { margin: 24px 4px; max-width: 640px; }
+.mplens-picks-note a { display: inline-block; margin: 8px 16px 0 0; font-weight: 600; color: var(--accent, #1877f2); text-decoration: none; }
+.mplens-picks-note a:hover { text-decoration: underline; }
+.mplens-picks-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--mplens-pick-w, 242px), 1fr)); gap: 8px; align-items: start; }
+.mplens-pick { position: relative; min-width: 0; padding-bottom: 12px; border-radius: 8px; cursor: pointer; }
+.mplens-pick:focus-visible { outline: 2px solid var(--accent, #1877f2); outline-offset: 2px; }
+.mplens-pick-photo { position: relative; aspect-ratio: 1; overflow: hidden; border-radius: 8px; background: rgba(128, 128, 128, 0.16); }
+.mplens-pick-photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.mplens-pick:hover .mplens-pick-photo img { filter: brightness(0.95); }
+.mplens-pick .mplens-age { top: 8px; right: 8px; }
+.mplens-pick-tag { position: absolute; left: 8px; bottom: 8px; padding: 2px 8px; border-radius: 4px; font-weight: 600; font-size: 12px; line-height: 16px; color: #fff; background: rgba(20, 22, 26, 0.78); }
+.mplens-pick-price { margin-top: 8px; min-height: 20px; font-weight: 600; font-size: 17px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.mplens-pick-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.mplens-pick-place { font-size: 13px; color: var(--secondary-text, #65676b); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* still asking, or still checking: a row of placeholders after the last card */
+.mplens-pick-wait {
+  aspect-ratio: 1; margin-bottom: 72px; border-radius: 8px; background-position: 50% 0; background-size: 300% 100%;
+  background-image: linear-gradient(100deg, rgba(128, 128, 128, 0.08) 20%, rgba(128, 128, 128, 0.18) 50%, rgba(128, 128, 128, 0.08) 80%);
+}
+/* only on screen (picks.js): the animation restyles every frame */
+.mplens-pick-wait.mplens-pick-live { animation: mplens-shimmer 1.6s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .mplens-pick-wait.mplens-pick-live { animation: none; } }

@@ -289,7 +289,9 @@
                                                         sort: ask.sort, price: ask.price });
       const res = await nativeFetch.call(window, url.href, { method: "POST", body, headers, credentials: "include" });
       const answer = FR.readAnswer(await res.text());
-      const error = answer.listings.length ? null : answer.errors[0] || (res.ok ? "no listings in the answer" : "status " + res.status);
+      // answered with nothing found: not a failure of this way
+      const error = answer.listings.length || (res.ok && answer.answered) ? null
+        : answer.errors[0] || (res.ok ? "no listings in the answer" : "status " + res.status);
       return { status: res.status, ms: now() - t0, answer, error };
     } catch (e) {
       return fail("the request failed: " + String(e && e.message || e).slice(0, 80));
@@ -297,7 +299,7 @@
   }
   async function freshAsk(ask) {
     const tried = [];
-    const out = { reqId: ask.reqId, way: null, tried, listings: [], endCursor: null, hasNext: false, error: null };
+    const out = { reqId: ask.reqId, way: null, tried, listings: [], endCursor: null, hasNext: false, empty: false, error: null };
     if (!FR || !ask.recipe) { out.error = "no recipe"; return out; }
     // asked for one page, in a tab on screen: nothing is sent from anywhere
     // else (a way may wait for a request of Facebook's before it sends)
@@ -307,8 +309,10 @@
     for (const way of WAYS.includes(ask.way) ? [ask.way] : WAYS) {
       const r = await tryWay(way, ask, moved);
       tried.push({ way, status: r.status, ms: r.ms, listings: r.answer ? r.answer.listings.length : 0, error: r.error });
-      if (r.answer && r.answer.listings.length) {
-        return { ...out, way, listings: r.answer.listings, endCursor: r.answer.endCursor, hasNext: r.answer.hasNext, error: null };
+      // Facebook answered, with listings or with none found: this way works
+      if (r.answer && !r.error) {
+        return { ...out, way, listings: r.answer.listings, endCursor: r.answer.endCursor, hasNext: r.answer.hasNext,
+                 empty: !r.answer.listings.length, error: null };
       }
       out.error = r.error;
       if (r.error === "left the page") break;

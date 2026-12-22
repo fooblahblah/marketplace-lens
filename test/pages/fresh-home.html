@@ -4,7 +4,10 @@
      never sends a search itself. Like Facebook's page it has the session's
      parameters in its modules (window.require; not with &noRequire=1) and
      sends them with its own "load more" request, one second after loading
-     (not with &noFeed=1). -->
+     (not with &noFeed=1). With &loader=1 it also loads more like Facebook:
+     an empty marker after the feed, watched 1000px ahead; each time it
+     comes into range a request is sent and a row and a new marker are
+     added (window.feedLoads counts them, at most 40). -->
 <html><head><meta charset="utf-8"><style>
 body { margin: 0; font: 14px sans-serif } #feed { width: 1282px }
 .row { display: flex; flex-wrap: wrap; margin: -4px }
@@ -45,4 +48,27 @@ if (!new URLSearchParams(location.search).has("noFeed")) setTimeout(() => {
     mock_response: JSON.stringify({ data: { feed: { edges: [8011, 8012, 8013].map((id) => ({ node: { listing: listing(id) } })) } } })
   }).toString());
 }, 1000);
+if (new URLSearchParams(location.search).has("loader")) {
+  window.feedLoads = 0;
+  let next = 8100;
+  const addMarker = () => {
+    const m = document.createElement("div");
+    document.getElementById("feed").after(m);       // next to the rows' container, not in it
+    const io = new IntersectionObserver((es) => {
+      if (!es.some((e) => e.isIntersecting) || window.feedLoads >= 40) return;
+      io.disconnect(); m.remove();
+      window.feedLoads++;
+      const ids = [next++, next++, next++, next++, next++];
+      const x = new XMLHttpRequest();
+      x.open("POST", "/api/graphql/");
+      x.setRequestHeader("Content-Type", "application/x-www-form-urlencoded");
+      x.addEventListener("load", () => { row(ids); addMarker(); });
+      x.send(new URLSearchParams({ av: "1", __user: "1", __a: "1", fb_dtsg: "TESTTOKEN", jazoest: "25", lsd: "LSDTOKEN",
+        fb_api_req_friendly_name: "MarketplaceCometBrowseFeedLightPaginationQuery", variables: "{}", doc_id: "111",
+        mock_response: JSON.stringify({ data: { feed: { edges: ids.map((id) => ({ node: { listing: listing(id) } })) } } }) }).toString());
+    }, { rootMargin: "1000px" });
+    io.observe(m);
+  };
+  setTimeout(addMarker, 1200);
+}
 </script></body></html>

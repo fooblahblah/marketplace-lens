@@ -128,6 +128,12 @@ try {
   check(gql.errors[0].length === 120, "a GraphQL error message, cut to 120 characters");
   const html = F.readAnswer("<!DOCTYPE html><html><body>Log in</body></html>");
   check(html.listings.length === 0 && html.errors.length === 0, "a web page instead of an answer: no listings, no exception");
+  // "Facebook answered: nothing found" is not "Facebook refused the request"
+  const none = F.readAnswer(JSON.stringify({ data: { marketplace_search: { feed_units: { edges: [], page_info: { end_cursor: null, has_next_page: false } } } } }));
+  check(none.listings.length === 0 && none.answered === true, "an answer with no listings in it still counts as answered");
+  check(a.answered === true && err.answered === false && gql.answered === false && html.answered === false,
+        "an answer with listings is answered; an error document, a GraphQL error and a web page are not");
+  check(F.readAnswer(JSON.stringify({ errors: [{ message: "no" }], data: { marketplace_search: null } })).answered === false, "data next to an error: not answered");
   check(F.readAnswer("").listings.length === 0 && F.readAnswer(null).listings.length === 0, "an empty answer: no listings");
 } catch (e) {
   console.error("FAILED:", e.stack || e.message);

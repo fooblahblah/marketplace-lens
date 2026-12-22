@@ -62,9 +62,9 @@
     imageAvoid: [],
     imageThreshold: 0.5,   // hide when blockShare >= this
     imageSimilarity: 0.9,  // hide when this similar to a dismissed listing
-    // Fresh: the searches run newest first and merged (typed into Facebook's
-    // search, unlike the interest lines, which describe photos)
-    freshSearches: ["dirt bike", "mountain bike"]
+    // My picks: the searches it runs (typed into Facebook's search, unlike
+    // the interest lines, which describe photos)
+    mySearches: ["dirt bike", "mountain bike"]
   };
 
   // settings that decide whether a card is hidden; changing any of them (or
@@ -430,15 +430,13 @@
     if (rerun) fullPass();
   });
 
-  /* ---------- Fresh: searches of the extension's own ----------
+  /* ---------- searches of the extension's own (My picks) ----------
    * docs/superpowers/specs/2026-12-22-fresh-feed-design.md. page-hooks.js
    * (the page's world) notes the shape of Facebook's search request on a
-   * search page, the "recipe" (which query, which variables; no tokens),
-   * kept here in storage.local; with it, a search can be asked from the
-   * home page, where Facebook never sends one. page-hooks.js sends it and
-   * adds the session's parameters, which never reach this script.
-   * So far only the test of that: in debug mode, one search per page load
-   * on the home page, reported under "fresh" in the debug report. */
+   * search page: the "recipe" (query id and variables, no tokens), kept in
+   * chrome.storage.local. With it, picks.js asks searches of its own from
+   * the home page (askFresh): page-hooks.js sends them with the session's
+   * parameters, which never leave that script. */
   let freshRecipe = null;            // { url, doc_id, variables, …, at }
   let freshWay = null;               // where the session's parameters came from when it last worked: A, A2, B, C
   const RECIPE_FIELDS = ["url", "doc_id", "variables", "fb_api_req_friendly_name", "fb_api_caller_class", "server_timestamps"];
@@ -470,10 +468,11 @@
     const done = a && freshWaiting.get(a.reqId);
     if (done) done(a);
   });
-  // One page of one search, newest first. Resolves with page-hooks.js's
-  // answer: { way, tried, listings, endCursor, hasNext, error }. For the
-  // debug-mode test also: sort "suggested" (Facebook's own order), price
-  // [low, high] in cents (a price band).
+  // One page of one search: newest first, or sort "suggested" (Facebook's
+  // own order); price [low, high] in cents (a price band). Resolves with
+  // page-hooks.js's answer: { way, tried, listings, endCursor, hasNext,
+  // empty, error }; way is set when Facebook answered, also with nothing
+  // found (empty).
   function askFresh({ query, cursor = null, sort = null, price = null }) {
     const none = (error) => ({ way: null, tried: [], listings: [], endCursor: null, hasNext: false, error });
     if (!freshRecipe) return Promise.resolve(none("no recipe"));
@@ -487,15 +486,7 @@
         freshWaiting.delete(reqId);
         if (!Array.isArray(a.listings)) a.listings = [];
         if (!Array.isArray(a.tried)) a.tried = [];
-        if (a.listings.length) {
-          if (a.way && a.way !== freshWay) { freshWay = a.way; try { chrome.storage.local.set({ freshWay }); } catch (err) {} }
-        } else if (cursor === null && !sort && !price && a.tried.some((t) => t.status != null)) {
-          // Facebook answered a plain first page with no listings: it no
-          // longer takes this recipe; the next search page teaches a new one.
-          // (Not when nothing was sent: no parameters yet, the page left.)
-          freshRecipe = null; freshWay = null;
-          try { chrome.storage.local.remove(["freshRecipe", "freshWay"]); } catch (err) {}
-        }
+        if (a.way && a.way !== freshWay) { freshWay = a.way; try { chrome.storage.local.set({ freshWay }); } catch (err) {} }
         resolve(a);
       };
       freshWaiting.set(reqId, finish);
@@ -504,109 +495,18 @@
     });
   }
 
-  /* Debug mode: does asking from the home page work at all, and how far
-   * back do searches reach? Once per page load, two seconds after the page
-   * has loaded: the first Fresh search's first page; then, if that
-   * answered, at most nine more requests (the owner's choice, Dec 22
-   * 2026): a narrow word and a price band of the first search, newest
-   * first, each until Facebook's padding, two days back or three pages;
-   * and the first search in Facebook's "Suggested" order, up to three
-   * pages. A newest-first search gave ~100 real results, ~17 h for a broad
-   * word: is that cap a count (then narrower searches reach further back)
-   * or a time? And "Suggested" stays on topic, but a probe got only 15
-   * listings and an empty second page: how many does it really give? */
-  const FRESH_TEST_DELAY_MS = 2000, FRESH_TEST_GAP_MS = 300;
-  const REACH_HOURS = 48, REACH_PAGES = 3;
-  const PADDING_JUMP_S = 3600;       // a listing this much newer than the one before it: Facebook's padding has begun
-  const REACH_TESTS = (query) => [
-    { what: "narrow word", query: "ktm" },
-    { what: "price band", query, price: [400000, null] },      // $4,000 and up
-    { what: "suggested", query, sort: "suggested" }
-  ];
-  let freshTest = null, freshTestAsked = false, freshTestTimer = null;
-  function freshTestBlocked() {
-    if (!settings.debug) return "debug mode is off";
-    if (!settings.enabled) return "the extension is switched off";
-    if (!onHome()) return `not the Marketplace home page (${location.pathname})`;
-    if (!freshRecipe) return "no recipe yet: search from Marketplace's search box, scroll once, then open Today's picks";
-    if (!String((settings.freshSearches || [])[0] || "").trim()) return "no Fresh search words";
-    if (document.hidden) return "the tab was hidden";
-    return null;
-  }
-  function scheduleFreshTest() {
-    if (freshTestAsked || freshTestTimer || freshTestBlocked()) return;
-    const start = () => {
-      freshTestTimer = setTimeout(() => {
-        freshTestTimer = null;
-        if (freshTestAsked || freshTestBlocked()) return;
-        freshTestAsked = true;
-        runFreshTest();
-      }, FRESH_TEST_DELAY_MS);
-    };
-    // Facebook's modules (the session's parameters) may not be there before the page has loaded
-    if (document.readyState === "complete") start();
-    else { freshTestTimer = -1; window.addEventListener("load", start, { once: true }); }
-  }
-  document.addEventListener("visibilitychange", () => { if (ready) scheduleFreshTest(); });
-
-  const hoursAgo = (t) => Math.round((Date.now() / 1000 - t) / 360) / 10;
-  function listingStats(list) {
-    const times = list.map((l) => l.t).filter((t) => t != null);
-    let ordered = 0;
-    for (let i = 1; i < times.length; i++) if (times[i] <= times[i - 1]) ordered++;
-    const prices = list.map((l) => l.price).filter((p) => p != null);
-    const title = (l) => String(l.title || "").slice(0, 40);
-    return { newestFirst: times.length > 1 ? `${ordered}/${times.length - 1}` : null,
-             ages: times.length ? [hoursAgo(Math.max(...times)), hoursAgo(Math.min(...times))] : null,   // hours: youngest, oldest
-             prices: prices.length ? [Math.min(...prices), Math.max(...prices)] : null,
-             titles: list.length <= 4 ? list.map(title) : [...list.slice(0, 2), ...list.slice(-2)].map(title) };
-  }
-  async function runFreshTest() {
-    const query = String(settings.freshSearches[0]).trim();
-    freshTest = { query, running: true };
-    const a = await askFresh({ query });
-    const { newestFirst, ages } = listingStats(a.listings);
-    Object.assign(freshTest, { tried: a.tried, listings: a.listings.length, error: a.error, newestFirst, ages });
-    if (a.listings.length) {
-      freshTest.reach = [];
-      for (const m of REACH_TESTS(query)) {
-        if (freshTestBlocked()) break;
-        freshTest.reach.push(await freshReach(m));
-      }
-    }
-    delete freshTest.running;
-  }
-  async function freshReach(m) {
-    const out = { what: m.what, query: m.query, pages: [], kept: 0, stopped: null };
-    const kept = [];
-    let cursor = null;
-    for (let page = 0; page < REACH_PAGES; page++) {
-      await new Promise((r) => setTimeout(r, FRESH_TEST_GAP_MS));
-      if (freshTestBlocked()) { out.stopped = "left the page"; break; }
-      const t0 = now();
-      const a = await askFresh({ query: m.query, cursor, sort: m.sort, price: m.price });
-      out.pages.push({ ms: now() - t0, listings: a.listings.length });
-      if (!a.listings.length) { out.stopped = a.error || "end"; break; }
-      let padding = false;
-      for (const l of a.listings) {
-        const prev = kept[kept.length - 1];
-        if (!m.sort && prev && prev.t != null && l.t != null && l.t - prev.t >= PADDING_JUMP_S) { padding = true; break; }
-        kept.push(l);
-      }
-      if (padding) { out.stopped = "padding"; break; }
-      const oldest = kept[kept.length - 1].t;
-      if (!m.sort && oldest != null && Date.now() / 1000 - oldest > REACH_HOURS * 3600) { out.stopped = "reached"; break; }
-      if (!a.hasNext || !a.endCursor) { out.stopped = "end"; break; }
-      cursor = a.endCursor;
-    }
-    if (!out.stopped) out.stopped = "pages";
-    out.kept = kept.length;
-    return Object.assign(out, listingStats(kept));
+  // Facebook refused every search of a run (answered, but with an error or
+  // something else): first the remembered way of getting the session's
+  // parameters is forgotten, so the next run tries them all; if that was
+  // already so, the recipe: the next search page teaches a new one. Not for
+  // searches that were never sent (no parameters yet, the page left).
+  function freshRefused() {
+    if (freshWay) { freshWay = null; try { chrome.storage.local.remove("freshWay"); } catch (err) {} }
+    else { freshRecipe = null; try { chrome.storage.local.remove("freshRecipe"); } catch (err) {} }
   }
   function freshReport() {
     return { recipe: freshRecipe && { ageMinutes: Math.round((Date.now() - freshRecipe.at) / 60000), query: freshRecipe.fb_api_req_friendly_name },
-             way: freshWay,
-             test: freshTest || { notRun: freshTestAsked ? "asking" : freshTestBlocked() || "about to ask" } };
+             way: freshWay };
   }
 
   function settingsChanged() {
@@ -615,7 +515,7 @@
     reconcileUrl();
     fullPass(true);
     scheduleBadge();                          // the pill shows on/off and the count
-    scheduleFreshTest();                      // debug mode turned on
+    tell(settingsFns);
   }
 
   // Facebook changes pages without reloading, so this script keeps running
@@ -734,6 +634,7 @@
         ? { error: true, until: Date.now() + GEO_RETRY_MS }
         : (res || null));
       processAnchors(document.querySelectorAll(ITEM_SEL + '[data-mplens="pending"]'));
+      tell(recheckFns, null);
     };
     try {
       chrome.runtime.sendMessage({ type: "geocodePlace", place }, (res) => {
@@ -1441,7 +1342,7 @@
     "keyword-include": "keyword", "price": "price", "age": "listed too long ago", "radius": "distance",
     "geocode-miss": "unknown place", "sponsored": "ad", "ad": "ad",
     "image-match": "photo match", "image-similar": "like one you dismissed",
-    "repeat": "repeat of a listing above",
+    "repeat": "repeat of a listing above", "sold": "sold",
     "not-interest": "not one of your interests",
     "not-interest-title": "its title isn't one of your interests"
   };
@@ -1823,6 +1724,7 @@
   // loading keeps going in the background while you look, building up a
   // reserve. It stops after LOOKAHEAD_MAX listings below the screen, in case
   // almost nothing matches (a tab left open shouldn't load forever).
+  let feedPaused = false;                    // My picks is showing: Facebook's grid is hidden (picks.js)
   const LOOKAHEAD_SCREENS = 3;
   const LOOKAHEAD_MAX = 600;
   const FB_MARGIN = 1000;                    // Facebook's look-ahead for its marker
@@ -1832,7 +1734,7 @@
     const bottom = scrollY + innerHeight;
     const shownEnd = shown.length ? Math.max(...shown.map((s) => s.y + s.h)) : 0;
     const below = slots.filter((s) => s.y >= bottom).length;
-    const ahead = shownEnd < bottom + LOOKAHEAD_SCREENS * innerHeight && below < LOOKAHEAD_MAX;
+    const ahead = !feedPaused && shownEnd < bottom + LOOKAHEAD_SCREENS * innerHeight && below < LOOKAHEAD_MAX;
     const markers = [...document.querySelectorAll("[data-mplens-sentinel]")].filter((m) => m.isConnected);
     for (const m of markers) {
       const y = naturalBox(m, scrollX, scrollY).y;
@@ -1973,6 +1875,7 @@
     if (!row.classList.contains("mplens-row")) {
       rowWatch.observe(row);
       markDirty("new row");
+      tell(feedFns);
     }
     row.classList.add("mplens-row");
     for (const child of row.children) {
@@ -2594,12 +2497,13 @@
     if (location.href !== lastHref) {             // FB SPA navigation
       lastHref = location.href;
       syncAway();
-      if (ready) { reconcileUrl(); syncImageRulesForPage(); scheduleFreshTest(); }
+      if (ready) { reconcileUrl(); syncImageRulesForPage(); tell(pageFns); }
     }
     if (!ready) return;
 
     const batch = new Set(), tiles = new Set();
     for (const m of mutations) {
+      if (m.target.nodeType === 1 && m.target.closest("#mplens-picks")) continue;   // My picks' own grid
       if (m.type === "childList") {
         let foreign = false;
         for (const n of m.addedNodes) {
@@ -2766,6 +2670,56 @@
     }
   }
 
+  /* ---------- what picks.js (My picks) uses of this script ---------- */
+  const pageFns = [], settingsFns = [], recheckFns = [], feedFns = [];
+  function tell(fns, ...args) {
+    for (const fn of fns) { try { fn(...args); } catch (e) { if (DEBUG) console.log("[mplens] " + (e && e.stack || e)); } }
+  }
+  // A listing from a search's answer (fresh-request.js readAnswer), judged
+  // by the same rules as Facebook's cards, from data instead of a card.
+  // -> { state: "show" | "hide" | "pending", reason }. Rejections remembered
+  // from Facebook's own feed aren't consulted: the rules run again, which
+  // costs nothing here and gives the hidden list the real reason.
+  function judgeListing(l) {
+    const id = l.id;
+    if (allowed[id]) return { state: "show" };
+    if (dismissed[id]) return { state: "hide", reason: "dismissed" };
+    if (l.sold) return { state: "hide", reason: "sold" };
+    if (l.t != null) listedAt.set(id, l.t);
+    // Facebook's own "Ships to you": delivery without meeting in person
+    const shipped = Array.isArray(l.delivery) && l.delivery.length > 0 && !l.delivery.includes("IN_PERSON");
+    if (shipped && settings.localPickupOnly) return { state: "hide", reason: "shipped" };
+    const d = { price: l.price, priceText: l.priceText || "", location: l.place || null, title: l.title || "", sponsored: false, shipped,
+                text: [l.priceText, l.title, l.place].filter(Boolean).join(" · ").toLowerCase() };
+    // evaluateRules, not evaluate: a search's answer has each listing's date
+    // (or the listing has none), so nothing waits for one
+    const r = evaluateRules(d, id);
+    if (r.hide) { if (r.cacheable) rememberRejection(id); return { state: "hide", reason: r.reason }; }
+    if (r.pending) return { state: "pending" };
+    return { state: "show" };
+  }
+  globalThis.MPLENS_CORE = {
+    settings: () => settings,
+    onSettings: (fn) => { settingsFns.push(fn); },
+    // called once the settings are loaded and the page is there, and on every address change
+    onPage: (fn) => { pageFns.push(fn); },
+    // called when Facebook's grid gets a new row
+    onFeed: (fn) => { feedFns.push(fn); },
+    isHome: () => ready && !!settings.enabled && onHome(),
+    ask: askFresh, hasRecipe: () => !!freshRecipe, way: () => freshWay, refused: freshRefused,
+    judge: judgeListing,
+    // fn(ids | null): what judge would say for these listings (null: any) may have changed
+    onRecheck: (fn) => { recheckFns.push(fn); },
+    reasonLabel, ageLabel, drawAge: renderAge,
+    // Facebook's own grid hidden: its load marker is no longer drawn closer;
+    // shown again: everything is laid out afresh
+    pauseFeed(on) {
+      if (feedPaused === !!on) return;
+      feedPaused = !!on;
+      if (!feedPaused) fullPass(true);
+    }
+  };
+
   function onDomReady(fn) {
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", fn, { once: true });
     else fn();
@@ -2787,8 +2741,7 @@
     syncRootClasses();
     reconcileUrl();
     fullPass();
-    scheduleFreshTest();
-    onDomReady(() => { ensureUI(); scheduleBadge(); });
+    onDomReady(() => { ensureUI(); scheduleBadge(); tell(pageFns); });
   }
 
   init();

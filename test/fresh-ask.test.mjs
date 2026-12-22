@@ -1,10 +1,9 @@
-// Fresh, the go / no-go part: the extension learns the shape of Facebook's
-// search request on a search page (the "recipe": query and variables, no
-// tokens), and can ask a search of its own from the home page, where
-// Facebook never sends one. In debug mode it tries that once per page load
-// and says in the debug report which way of getting the session's
-// parameters worked (A: the page's own modules; B: copied from one of
-// Facebook's requests on the page).
+// Asking Facebook a search from the home page, where Facebook never sends
+// one: the extension learns the shape of Facebook's search request on a
+// search page (the "recipe": query id and variables, no tokens), and My
+// picks sends searches of its own with it. The session's parameters come
+// from one of Facebook's own requests on the page (way B), else from the
+// page's modules (A2, A), and never leave page-hooks.js.
 //   node test/fresh-ask.test.mjs [extension dir]
 import { resolve } from "node:path";
 import { launch, sleep } from "./cdp.mjs";
@@ -28,6 +27,9 @@ try {
     }
     return null; })()`, pop.sessionId);
   const close = (page) => b.send("Target.closeTarget", { targetId: page.targetId });
+  const cards = (page) => b.ev(`document.querySelectorAll("#mplens-picks .mplens-pick").length`, page.sessionId);
+  const note = (page) => b.ev(`(document.querySelector("#mplens-picks .mplens-picks-note") || {}).textContent || ""`, page.sessionId);
+  const sentWords = (n) => server.searches.slice(n).map((x) => x.query).join(", ");
 
   // --- a search page teaches the recipe ---
   let page = await b.open(server.url("fresh-search") + "?query=dirt+bike");
@@ -39,93 +41,64 @@ try {
   check(recipe && !JSON.stringify(recipe).includes("TESTTOKEN"), "no token in it");
   await close(page);
 
-  // --- debug off: nothing is asked ---
+  // --- Today's picks selected (the default): nothing is asked, debug mode or not ---
+  await b.ev(`chrome.storage.sync.set({ debug: true })`, pop.sessionId);
   let before = server.searches.length;
   page = await b.open(HOME);
   await sleep(4000);
-  check(server.searches.length === before, `debug off: the home page sends no search (${server.searches.length - before})`);
-  let r = await report("page=fresh-home");
-  check(r && r.fresh && r.fresh.test && r.fresh.test.notRun === "debug mode is off", `the report says why (${JSON.stringify(r && r.fresh && r.fresh.test)})`);
+  check(server.searches.length === before, `Today's picks: the home page sends no search (${server.searches.length - before})`);
   await close(page);
 
-  // --- debug on: the home page asks, with the session's parameters copied
-  //     from the page's own request, then measures how far back searches reach ---
-  await b.ev(`chrome.storage.sync.set({ debug: true })`, pop.sessionId);
-  await sleep(300);
+  // --- My picks: the first search finds the way (copied from the page's
+  //     own request), then the others are sent ---
+  await b.ev(`chrome.storage.local.set({ picksOn: true })`, pop.sessionId);
   before = server.searches.length;
   page = await b.open(HOME);
-  await sleep(8000);
+  await sleep(4000);
   let sent = server.searches.slice(before);
-  console.log("   sent: " + sent.map((x) => `${x.query}|${x.cursor}|${x.sort ? "new" : "sug"}|${x.priceMin}`).join("  "));
-  check(sent.length === 6, `debug on: six searches from the home page (${sent.length})`);
-  const s = sent[0] || {};
-  check(s.query === "dirt bike" && s.cursor === null && s.sort === "CREATION_TIME_DESCEND" && s.hasToken === true,
-        `first the first Fresh search, first page, newest first, with the session's token (${JSON.stringify(s)})`);
-  check(s.priceMax === 214748364700 && s.priceMin === 0 && JSON.stringify(s.category) === "[]" && String(s.days).split(";").length === 8,
-        "without the search page's price cap and category; 8 day numbers");
-  check(sent[1] && sent[1].query === "ktm" && sent[1].cursor === null && sent[1].sort === "CREATION_TIME_DESCEND", "then a narrow word, newest first");
-  check(sent.slice(2, 5).every((x) => x.query === "dirt bike" && x.priceMin === 400000 && x.sort) &&
-        sent.slice(2, 5).map((x) => x.cursor).join(" ") === " p1 p2", "then a price band of the first search, three pages");
-  check(sent[5] && sent[5].query === "dirt bike" && sent[5].sort === null && sent[5].priceMin === 0, "then the first search in Facebook's Suggested order");
-  r = await report("page=fresh-home");
-  let f = (r && r.fresh) || {};
-  console.log("   fresh: " + JSON.stringify(f).slice(0, 1500));
-  check(f.recipe && f.recipe.ageMinutes >= 0 && f.recipe.query === "CometMarketplaceSearchContentPaginationQuery", "the report names the recipe and its age");
-  const t0 = (f.test && f.test.tried && f.test.tried[0]) || {};
-  check(f.test && f.test.tried.length === 1 && t0.way === "B" && t0.status === 200 && t0.listings === 24, `way B answered with 24 listings (${JSON.stringify(t0)})`);
-  check(f.test && f.test.query === "dirt bike" && f.test.listings === 24 && f.test.error === null && f.test.newestFirst === "23/23" &&
-        Array.isArray(f.test.ages) && f.test.ages[0] < f.test.ages[1], `…newest first (${f.test && f.test.newestFirst}, ages ${f.test && f.test.ages})`);
-  check(f.way === "B" && (await local("freshWay")) === "B", "way B is remembered");
-  const reach = (f.test && f.test.reach) || [];
-  const [narrow, band, suggested] = reach;
-  check(reach.length === 3 && narrow.what === "narrow word" && narrow.query === "ktm" && narrow.stopped === "reached" &&
-        narrow.pages.length === 1 && narrow.ages[1] > 48, `the narrow word reaches past two days on its first page (${JSON.stringify(narrow)})`);
-  check(band && band.what === "price band" && band.pages.length === 3 && band.kept === 60 && band.stopped === "padding" &&
-        band.ages[1] > 30 && band.prices[0] >= 4000, `the price band: 60 listings, then Facebook's padding (${JSON.stringify(band)})`);
-  check(suggested && suggested.what === "suggested" && suggested.kept === 15 && suggested.pages.length === 1,
-        `Suggested: its 15 listings (${JSON.stringify(suggested)})`);
+  check(sent.length === 2 && sentWords(before) === "dirt bike, mountain bike" && sent.every((x) => x.hasToken === true && x.sort === null && x.cursor === null),
+        `My picks: one request a search word, with the session's token (${sentWords(before)})`);
+  check((await cards(page)) === 29, `answered: ${await cards(page)} cards`);
+  check((await local("freshWay")) === "B", "way B is remembered");
+  let r = await report("page=fresh-home");
+  check(r && r.fresh && r.fresh.recipe && r.fresh.recipe.ageMinutes >= 0 && r.fresh.recipe.query === "CometMarketplaceSearchContentPaginationQuery" && r.fresh.way === "B",
+        `the debug report names the recipe, its age and the way (${JSON.stringify(r && r.fresh)})`);
   check(r && !JSON.stringify(r).includes("TESTTOKEN") && !JSON.stringify(r).includes("LSDTOKEN"), "no token in the debug report");
   await sleep(3000);
-  check(server.searches.length === before + 6, "and not asked again on that page");
+  check(server.searches.length === before + 2, "and not asked again on that page");
   await close(page);
 
   // --- the page has made no request yet: the parameters come from its modules ---
   await b.ev(`chrome.storage.local.remove("freshWay")`, pop.sessionId);
+  before = server.searches.length;
   page = await b.open(HOME + "&noFeed=1");
-  await sleep(11000);
-  r = await report("noFeed=1");
-  f = (r && r.fresh) || {};
-  let tried = (f.test && f.test.tried) || [];
-  check(tried.length === 2 && tried[0].way === "B" && !tried[0].listings && tried[0].status === null && tried[0].error &&
-        tried[1].way === "A2" && tried[1].listings === 24, `no request to copy from: B gives up, A2 answers (${JSON.stringify(tried.map((t) => [t.way, t.listings, t.error]))})`);
-  check(f.test && f.test.error === null, `an answer carries no earlier way's error (${f.test && f.test.error})`);
+  await sleep(3000);
+  check(server.searches.length === before, "no request of the page's to copy from: nothing sent for the first seconds");
+  await sleep(6000);
+  check(server.searches.length === before + 2 && (await cards(page)) === 29, `then the page's modules give the parameters (${sentWords(before)}; ${await cards(page)} cards)`);
   check((await local("freshWay")) === "A2", "way A2 is remembered");
   await close(page);
 
-  // --- neither: nothing is sent, and the recipe is kept (Facebook never refused it) ---
+  // --- neither: nothing is sent, the page says so, and the recipe is kept (Facebook never refused it) ---
   await b.ev(`chrome.storage.local.remove("freshWay")`, pop.sessionId);
   before = server.searches.length;
   page = await b.open(HOME + "&noFeed=1&noRequire=1");
-  await sleep(10000);
-  r = await report("noFeed=1");
-  tried = (r && r.fresh && r.fresh.test && r.fresh.test.tried) || [];
-  check(tried.map((t) => t.way).join(" ") === "B A2 A C" && tried.every((t) => t.status === null && !t.listings) && server.searches.length === before,
-        `no parameters anywhere: four ways, nothing sent (${JSON.stringify(tried.map((t) => [t.way, t.status, t.error]))})`);
+  await sleep(9000);
+  check(server.searches.length === before && (await cards(page)) === 0 && /couldn't get listings/.test(await note(page)),
+        `no parameters anywhere: nothing sent, and the page says it couldn't (${await note(page)})`);
   check((await local("freshRecipe")) !== null, "the recipe is kept");
   await close(page);
 
-  // --- leaving the home page while the test waits: nothing is sent from the other page ---
+  // --- leaving the home page while a search waits: nothing is sent from the other page ---
   before = server.searches.length;
   page = await b.open(HOME + "&noFeed=1&noRequire=1");
-  await sleep(3500);                                        // the test is waiting for a request of the page's to copy
+  await sleep(2500);                                        // the first search is waiting for a request of the page's to copy
   await b.ev(`history.pushState({}, "", "/marketplace/category/fresh-search?query=land+cruiser"); document.body.append(document.createElement("p"));
     const x = new XMLHttpRequest(); x.open("POST", "/api/graphql/");
     x.send(new URLSearchParams({ fb_dtsg: "TESTTOKEN", lsd: "LSDTOKEN", fb_api_req_friendly_name: "SomethingElse", doc_id: "5", mock_response: "{}" }).toString()); 1`, page.sessionId);
-  await sleep(4000);
+  await sleep(5000);
   check(server.searches.length === before, `left for a search page: no search sent from there (${server.searches.length - before})`);
-  r = await report("land+cruiser");
-  tried = (r && r.fresh && r.fresh.test && r.fresh.test.tried) || [];
-  check(tried.length === 1 && tried[0].way === "B" && tried[0].error === "left the page", `…and the report says so (${JSON.stringify(tried)})`);
+  check((await b.ev(`!document.getElementById("mplens-picks")`, page.sessionId)) === true, "…and nothing of My picks is on that page");
   check((await local("freshRecipe")) !== null, "the recipe is kept");
   await close(page);
 
@@ -135,39 +108,48 @@ try {
   await sleep(1500);
   const own = server.searches.length;                       // the search page's own request
   await b.ev(`history.pushState({}, "", "/marketplace?page=fresh-home"); document.body.append(document.createElement("p")); 1`, page.sessionId);
-  await sleep(7000);
-  sent = server.searches.slice(own);
-  check(own === before + 1 && sent.length === 6 && sent[0].query === "dirt bike",
-        `after moving to the home page without a reload: the same six searches (${sent.length})`);
-  r = await report("page=fresh-home");
-  check(r && r.fresh && r.fresh.test && r.fresh.test.listings === 24, "…answered, in the report");
+  await sleep(4000);
+  check(own === before + 1 && sentWords(own) === "dirt bike, mountain bike",
+        `after moving to the home page without a reload: My picks asks its searches (${sentWords(own)})`);
   await close(page);
 
-  // --- a recipe Facebook no longer accepts: every way fails, the recipe is forgotten ---
+  // --- a recipe Facebook no longer accepts: the first search tries every way, the others aren't sent ---
   await b.ev(`chrome.storage.local.remove("freshWay")`, pop.sessionId);
   await b.ev(`chrome.storage.local.get("freshRecipe").then((o) => chrome.storage.local.set({ freshRecipe: { ...o.freshRecipe, doc_id: "000" } }))`, pop.sessionId);
   await sleep(300);
   before = server.searches.length;
   page = await b.open(HOME);
   await sleep(6000);
-  r = await report("page=fresh-home");
-  f = (r && r.fresh) || {};
-  const all = (f.test && f.test.tried) || [];
-  check(all.length === 4 && all.map((t) => t.way).join(" ") === "B A2 A C" && all.every((t) => !t.listings && t.status === 200),
-        `a refused recipe: all four ways tried, none answers (${JSON.stringify(all.map((t) => [t.way, t.listings, t.error]))})`);
-  check(server.searches.length === before + 4, "and nothing more is asked after that");
+  check(server.searches.length === before + 4 && sentWords(before) === "dirt bike, dirt bike, dirt bike, dirt bike",
+        `a refused recipe: the first search tries all four ways, the other search isn't sent (${sentWords(before)})`);
+  check((await cards(page)) === 0 && /couldn't get listings/.test(await note(page)), `the page says it couldn't (${await note(page)})`);
   check((await local("freshRecipe")) === null && (await local("freshWay")) === null, "the recipe is forgotten");
   await close(page);
 
-  // --- no recipe: nothing asked, and the report says what to do ---
+  // --- a remembered way that stops working is forgotten first, the recipe kept ---
+  page = await b.open(server.url("fresh-search") + "?query=dirt+bike");
+  await sleep(1500);
+  await close(page);
+  await b.ev(`chrome.storage.local.set({ freshWay: "A" })`, pop.sessionId);
+  await b.ev(`chrome.storage.sync.set({ mySearches: ["broken bike"] })`, pop.sessionId);
+  await sleep(300);
   before = server.searches.length;
   page = await b.open(HOME);
   await sleep(4000);
-  r = await report("page=fresh-home");
-  check(server.searches.length === before && r && r.fresh && r.fresh.test && /no recipe/.test(r.fresh.test.notRun || ""),
-        `no recipe: not run, with the reason (${JSON.stringify(r && r.fresh && r.fresh.test)})`);
+  check(server.searches.length === before + 1 && (await local("freshWay")) === null && (await local("freshRecipe")) !== null,
+        `the remembered way got an error: one request, the way forgotten, the recipe kept (${server.searches.length - before})`);
+  await close(page);
+
+  // --- no recipe: nothing asked, and the page says what to do ---
+  await b.ev(`chrome.storage.local.remove(["freshRecipe", "freshWay"])`, pop.sessionId);
+  await b.ev(`chrome.storage.sync.set({ mySearches: ["dirt bike"] })`, pop.sessionId);
+  await sleep(300);
+  before = server.searches.length;
+  page = await b.open(HOME);
+  await sleep(3000);
+  check(server.searches.length === before && /needs to see one Facebook search first/.test(await note(page)), `no recipe: nothing sent, with what to do (${await note(page)})`);
 } catch (e) {
-  console.error("FAILED:", e.message);
+  console.error("FAILED:", e.stack || e.message);
   ok = false;
 } finally {
   b.kill(); server.close();

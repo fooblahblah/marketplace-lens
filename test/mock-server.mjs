@@ -7,7 +7,7 @@ import { mkdtempSync, readFileSync, existsSync } from "node:fs";
 import { createServer } from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SEARCH_QUERY, describeSearch, searchAnswer } from "./fresh-fixtures.mjs";
+import { SEARCH_QUERY, SEARCH_DELAY_MS, describeSearch, searchAnswer } from "./fresh-fixtures.mjs";
 
 // photosDir: also serve its files at https://scontent.xx.fbcdn.net/photos/<file>[?delay=<ms>]
 // (Facebook's photo host, for the image filter in this browser)
@@ -39,13 +39,15 @@ export function startMockServer(port = 8765, { photosDir } = {}) {
           // a Marketplace search is answered from the fixtures (test/fresh-fixtures.mjs),
           // whatever else the request carries (Fresh copies the session's
           // parameters from another of the page's requests)
+          let wait = 0;
           if (params.get("fb_api_req_friendly_name") === SEARCH_QUERY) {
-            searches.push(describeSearch(params));
+            const asked = describeSearch(params);
+            searches.push(asked);
             answer = searchAnswer(params);
+            wait = SEARCH_DELAY_MS[asked.query] || 0;
           }
           if (answer == null) { res.writeHead(404); res.end(); return; }
-          res.writeHead(200, { "Content-Type": "text/html" });
-          res.end(answer);
+          setTimeout(() => { res.writeHead(200, { "Content-Type": "text/html" }); res.end(answer); }, wait);
         });
         return;
       }

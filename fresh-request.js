@@ -100,7 +100,7 @@
   function readAnswer(text) {
     const raw = new Map();                     // id -> the listing's fields, first value seen of each
     const errors = [];
-    let endCursor = null, hasNext = false;
+    let endCursor = null, hasNext = false, answered = false;
     const walk = (v) => {
       if (!v || typeof v !== "object") return;
       if (Array.isArray(v)) { for (const x of v) walk(x); return; }
@@ -122,6 +122,8 @@
       try { doc = JSON.parse(s); } catch (e) { continue; }
       const err = doc.errorSummary || (Array.isArray(doc.errors) && doc.errors[0] && doc.errors[0].message) || doc.error;
       if (err) errors.push(String(err).slice(0, 120));
+      // Facebook's data, without an error: an answer, even with nothing found
+      else if (doc.data && typeof doc.data === "object") answered = true;
       walk(doc);
     }
     const str = (v) => (typeof v === "string" ? v : "");
@@ -143,7 +145,7 @@
         seller: str(v.marketplace_listing_seller && v.marketplace_listing_seller.name)
       };
     });
-    return { listings, endCursor, hasNext, errors };
+    return { listings, endCursor, hasNext, errors, answered };
   }
 
   globalThis.__mplensFreshRequest = { SEARCH_QUERY, NEWEST, RECIPE_KEYS, recipeFrom, dayList, searchBody,
