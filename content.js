@@ -50,7 +50,7 @@
     imageLearnedOff: [],   // learned categories you switched off (keys)
     // "show only" mode: a listing's photo must also match one of these
     imageInterestsOn: false,
-    interestJudge: "both",  // interests judged by "both" (photo and title), "photo" or "title"
+    interestJudge: "photo",  // interests judged by "both" (photo and title), "photo" or "title"
     imageInterests: [
       "a photo of a dirt bike or motorcycle",
       "a photo of a mountain bike or e-bike",
@@ -795,7 +795,7 @@
       // bracket that looks like bike parts). A title alone never shows one
       // whose photo didn't: that showed "Rogue Echo Bike" (a gym bike) and
       // "Original 1965 Rocky Mountain News" (a newspaper).
-      if (t != null && t < TITLE_VETO) return { hide: true, reason: "not-interest-title" };
+      if (t != null && t < (res.titleModel === "gpu" ? TITLE_VETO : TITLE_VETO_INT8)) return { hide: true, reason: "not-interest-title" };
       // "show only" mode: hide anything whose photo isn't one of your interests
       if (res.interestShare != null && res.interestShare < settings.imageThreshold) {
         return { hide: true, reason: "not-interest" };
@@ -810,6 +810,9 @@
   // The model doesn't know many bicycle model names (Pivot Switchblade 0.03,
   // Yeti SB140 0.05): those are left to the photo.
   const TITLE_VETO = 0.01;
+  // the int8 text model (the default) scores titles lower: the lowest
+  // interest in the same set was 0.0015 ("2016 Other mb200")
+  const TITLE_VETO_INT8 = 0.001;
   // titles not read yet (the text model still downloading): checked again
   const TITLE_RECHECK_MS = 20000;
   let titleRecheckTimer = null;

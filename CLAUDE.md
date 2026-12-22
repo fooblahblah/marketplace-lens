@@ -92,12 +92,18 @@ the features; this file is the working context.
   maps them into SigLIP 2 so400m's space, where they're scored exactly as
   `server/app.py` scores them. Built-in descriptions are precomputed
   (`model/texts.bin`); typed ones and listing titles use the base text model
-  (fp32 on WebGPU, 1.1 GB; int8 on wasm when the engine runs on the CPU, or
-  storage.local `engineText: "int8"`) plus `model/text-adapter.bin`.
-  Interests are judged per `interestJudge`: "both" (default: the photo
-  decides, and a passing photo's title < 0.01 hides it; a title ≥ 0.7 showing
+  (int8 on wasm, the default; fp32 on WebGPU with storage.local
+  `engineText: "gpu"`) plus `model/text-adapter.bin`, which was fitted on the
+  int8 model's output: with fp32 through it (the default for a few hours on
+  Dec 22 2026), the owner's typed interests scored ~0 against every photo and
+  the feed came up empty. fp32 needs the adapter refitted on its output
+  (`server/export_browser_model.py`, `OnnxText(SMALL_ID, "int8")`). Typed
+  vectors are cached per model (`textKey`: "i8|" / "f32|").
+  Interests are judged per `interestJudge`: "photo" (default), "both"
+  (experimental: the photo decides, and a passing photo's title below 0.01
+  (fp32) / 0.001 (int8) hides it; a title ≥ 0.7 showing
   a listing whose photo failed was tried and dropped: it showed "Rogue Echo
-  Bike" and "Original 1965 Rocky Mountain News"), "photo", or "title"
+  Bike" and "Original 1965 Rocky Mountain News"), or "title"
   (no photos fetched: photo categories and dismissed look-alikes don't
   apply). Titles are cached in memory only (`titleCache`, 5000). Until the
   text model has loaded, "both" lets the photo decide and re-checks later
@@ -201,6 +207,14 @@ also saves a structure report to `chrome.storage.local` (`debugReport`).
   250" (0.05). An interest like "a photo of a toyota land cruiser" makes every
   car title an interest (4Runner, Lexus, Subaru ~1). fp16/q4f16 compute wrong
   on these GPUs; int8 can't use WebGPU (ONNX Runtime lacks the ops).
+- Typed interests vs the built-in ones (Dec 22 2026, lab/photos, cutoff
+  0.5): the owner's three lines ("a photo of a dirt bike, mountain bike,
+  emoto or eMTB" and the same with "parts" / "gear") with the int8 text
+  model showed 7/10 dirt bikes, 5/10 mountain bikes, 0/10 helmets; with fp32
+  through the int8-fitted adapter 0 of everything (medians 0.001). The
+  default four lines (precomputed by the big model) showed 10/10, 8/10,
+  7/10, nothing else. Short lines, one thing each, do better than lists;
+  built-in lines (`meta.texts`) skip the small text model altogether.
 - Graphics chip out of memory (Dec 10 2026, the RTX 4090 box: local LLMs
   held 21 of 24 GB, 0.5 GB free; the model needs ~0.8 GB of buffers): WebGPU
   makes the buffer invalid and reports the out-of-memory error only on the

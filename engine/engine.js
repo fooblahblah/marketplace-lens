@@ -240,19 +240,24 @@ async function waitForVision(forced) {
 }
 const modelSize = () => "372 MB";
 
-// Which text model: the fp32 one on WebGPU (1.1 GB, downloaded once; ~11 ms
-// a title on an Intel Arc laptop) or the int8 one on the CPU (283 MB, ~150-
-// 200 ms a title: ONNX Runtime's WebGPU backend lacks most 8-bit operations).
-// fp32 is also far more accurate on listing titles: on 140 labelled titles
-// (lab/titles.json, Dec 22 2026) it knew "Husqvarna tc250" (0.95 vs 0.04),
-// "Sherco se250" (0.98 vs 0.37), "Other mb200" (0.87 vs 0.002). int8 is used
-// when the engine runs on the CPU (tests: engineDevice "wasm") or with
-// storage.local engineText "int8". Takes effect when the model first loads.
-let textChoice = "gpu";
+// Which text model: the int8 one on the CPU (283 MB, ~150-200 ms a title:
+// ONNX Runtime's WebGPU backend lacks most 8-bit operations), or, with
+// storage.local engineText "gpu", the fp32 one on WebGPU (1.1 GB; ~11 ms a
+// title, and far better on listing titles: on 140 labelled titles it knew
+// "Husqvarna tc250" 0.95 vs 0.04). int8 is the default because
+// model/text-adapter.bin was fitted on what the int8 model computes: with
+// fp32 through it (Dec 22 2026), interests typed by the owner scored ~0
+// against every photo, bikes included, and the feed came up empty. fp32
+// needs an adapter refitted on its output first. Takes effect when the
+// model first loads.
+let textChoice = "int8";
 export function setTextModel(c, device) {
-  const want = c === "int8" || device === "wasm" ? "int8" : "gpu";
+  const want = c === "gpu" && device !== "wasm" ? "gpu" : "int8";
   if (!text && !textLoading) textChoice = want;
 }
+// typed descriptions' vectors are kept per text model: one model's vectors
+// mustn't be reused by the other (they're kept in the database)
+const textKey = (s) => (textChoice === "gpu" ? "f32|" : "i8|") + s;
 const TEXT_MB = () => (textChoice === "gpu" ? "1.1 GB" : "283 MB");
 function loadText() {
   if (text) return Promise.resolve(text);
@@ -466,7 +471,7 @@ async function embedTexts(list) {
   list.forEach((s, i) => {
     const j = textIndex.get(s);
     if (j !== undefined) out[i] = builtin.subarray(j * meta.dim, (j + 1) * meta.dim);
-    else if (textCache.has(s)) out[i] = textCache.get(s);
+    else if (textCache.has(textKey(s))) out[i] = textCache.get(textKey(s));
     else missing.push(i);
   });
   if (missing.length) {
@@ -487,9 +492,9 @@ async function embedTexts(list) {
     const { pooler_output } = await runText(input_ids);
     const dim = pooler_output.dims[1];
     const fresh = strings.map((s, k) => [s, adapt(T, Tb, normalize(pooler_output.data.subarray(k * dim, (k + 1) * dim)))]);
-    for (const [s, v] of fresh) textCache.set(s, v);
-    await tx("texts", "readwrite", (st) => { for (const [s, v] of fresh) st.put(v, s); });
-    for (const i of missing) out[i] = textCache.get(list[i]);
+    for (const [s, v] of fresh) textCache.set(textKey(s), v);
+    await tx("texts", "readwrite", (st) => { for (const [s, v] of fresh) st.put(v, textKey(s)); });
+    for (const i of missing) out[i] = textCache.get(textKey(list[i]));
   }
   return out;
 }
@@ -640,7 +645,7 @@ async function score({ items, prompts = [], interests = [], neutral = null, from
         for (const [r] of titled) r.titlePending = true;
       } else {
         const tv = await embedTitles(titled.map(([, t]) => t));
-        titled.forEach(([r], k) => { r.titleShare = round4(blockShare(want, wantNeutral, tv[k])[0]); });
+        titled.forEach(([r], k) => { r.titleShare = round4(blockShare(want, wantNeutral, tv[k])[0]); r.titleModel = textChoice; });
       }
     }
   }
@@ -658,7 +663,7 @@ async function scoreTitlesOnly(items, interests, t0) {
   const byId = new Map(titled.map((it, k) => [it.id, tv[k]]));
   const results = items.map((it) => {
     const v = byId.get(it.id);
-    return v ? { id: it.id, titleShare: round4(blockShare(want, wantNeutral, v)[0]), titleOnly: true } : { id: it.id, titleOnly: true };
+    return v ? { id: it.id, titleShare: round4(blockShare(want, wantNeutral, v)[0]), titleModel: textChoice, titleOnly: true } : { id: it.id, titleOnly: true };
   });
   return { results, ms: Math.round(performance.now() - t0), examples: 0 };
 }

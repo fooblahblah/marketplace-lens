@@ -56,8 +56,8 @@ graphics chip. To do that it:
 - loads each listing's thumbnail from Facebook's image servers
   (`*.fbcdn.net`), the same pictures the Marketplace page itself shows;
 - downloads the image model once from **Hugging Face** (`huggingface.co`,
-  372 MB, plus 1.1 GB the first time interests mode or a description you
-  type needs the text model, which reads listing titles). These
+  372 MB, plus 283 MB the first time a description you type, or reading
+  listing titles, needs the text model). These
   are plain file downloads; nothing about you or your browsing is sent.
 
 The photos, their scores, the listings you dismiss with × (used as examples)

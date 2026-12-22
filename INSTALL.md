@@ -122,9 +122,7 @@ Things to try first:
 
   - To see **only** what you're shopping for, tick **Show only listings matching my
     interests** and write one per line, for example `a photo of a mountain bike`.
-    This also reads each listing's title, which needs one more download the first time
-    (1.1 GB, once). Under **Judge interests by** you can choose photo and title (best),
-    photo only, or title only (fastest).
+    Things you type need one more download (283 MB) the first time.
   - It runs on your computer's graphics chip, and nothing leaves your computer.
   - **It says it "can't use the graphics chip"?** In Chrome, click the **⋮** menu (top
     right) → **Settings** → **System**, turn on **Use graphics acceleration when

@@ -169,9 +169,9 @@
           <label class="field">
             <span>Judge interests by</span>
             <select id="interestJudge">
-              <option value="both">photo and title (recommended)</option>
               <option value="photo">photo only</option>
-              <option value="title">title only (fastest; no photo categories)</option>
+              <option value="both">photo and title (experimental)</option>
+              <option value="title">title only (experimental; no photo categories)</option>
             </select>
           </label>
         </div>
@@ -195,8 +195,8 @@
         </div>
         <div class="row engine-row">
           <p class="note" id="browserNote">Runs a small image model on this computer's graphics chip; photos never leave it.
-            The first time, it downloads the model (372&nbsp;MB, once). "Show only listings matching my interests"
-            and descriptions you type also read listing titles and text, with one more download (1.1&nbsp;GB, once).</p>
+            The first time, it downloads the model (372&nbsp;MB, once). Descriptions you type yourself (and reading
+            titles, if you choose it) need one more download (283&nbsp;MB) the first time.</p>
           <button id="imageTest" class="solid">Test</button>
         </div>
         <p class="center-status" id="imageStatus"></p>

@@ -29,7 +29,7 @@ const DEFAULTS = {
   imageLearn: true,
   imageLearnedOff: [],
   imageInterestsOn: false,
-  interestJudge: "both",
+  interestJudge: "photo",
   imageInterests: [
     "a photo of a dirt bike or motorcycle",
     "a photo of a mountain bike or e-bike",
