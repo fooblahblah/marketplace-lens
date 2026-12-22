@@ -536,6 +536,32 @@
   // loading tiles and load marker around them. (First placed next to the
   // rows' common parent: on the real page "Today's picks" and Facebook's
   // loading tiles stayed below the cards, Dec 22 2026.)
+  // The bar (switch, status, Check again) stays on screen as the page
+  // scrolls (content.css: sticky), just under Facebook's top bar, on the
+  // page's own background so cards scroll under it cleanly. Before, it
+  // scrolled away with the cards (owner, Dec 22 2026).
+  function pin() {
+    if (!el.isConnected) return;
+    let top = 0;
+    for (const hit of document.elementsFromPoint(innerWidth / 2, 1)) {
+      if (el.contains(hit)) continue;
+      for (let n = hit; n && n !== document.body && n !== root; n = n.parentElement) {
+        const pos = getComputedStyle(n).position;
+        if (pos !== "fixed" && pos !== "sticky") continue;
+        const r = n.getBoundingClientRect();
+        if (r.top <= 0 && r.bottom > 0 && r.bottom < innerHeight / 3) top = Math.max(top, Math.round(r.bottom));
+        break;
+      }
+    }
+    let wash = "";
+    for (let n = el.parentElement; n && !wash; n = n.parentElement) {
+      const c = getComputedStyle(n).backgroundColor;
+      if (c && c !== "transparent" && !/rgba\(.*,\s*0\)$/.test(c)) wash = c;
+    }
+    el.style.setProperty("--mplens-top", top + "px");
+    el.style.setProperty("--mplens-wash", wash || getComputedStyle(document.body).backgroundColor || "#fff");
+  }
+  addEventListener("resize", () => pin());
   function place() {
     const rows = [...document.querySelectorAll(".mplens-row")];
     if (!rows.length) return el.isConnected;
@@ -562,6 +588,7 @@
       top.prepend(el);
     }
     if (hid) root.classList.add("mplens-picks-ready");
+    pin();
     placedTop = top;
     if (feedRoot !== top) {
       if (feedRoot) feedRoot.classList.remove("mplens-fb-feed");

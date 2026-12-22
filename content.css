@@ -397,7 +397,18 @@ html.mplens-picks-on.mplens-picks-ready .mplens-fb-path ~ :not(script, style):no
   color: var(--primary-text, #050505);
 }
 html:not(.mplens-picks-on) #mplens-picks { padding-bottom: 4px; }
-.mplens-picks-bar { display: flex; align-items: center; gap: 12px; height: 36px; margin-bottom: 8px; }
+/* stays on screen under Facebook's top bar (picks.js pin: --mplens-top, --mplens-wash) */
+.mplens-picks-bar {
+  display: flex; align-items: center; gap: 12px; height: 36px; margin-bottom: 8px;
+  position: sticky; top: var(--mplens-top, 0px); z-index: 2; background: var(--mplens-wash, transparent);
+  padding: 6px 0; box-sizing: content-box;
+}
+/* on Today's picks the bar is all of #mplens-picks: that sticks instead,
+   within Facebook's feed column */
+html:not(.mplens-picks-on) #mplens-picks {
+  position: sticky; top: var(--mplens-top, 0px); z-index: 2; background: var(--mplens-wash, transparent);
+  padding-top: 0; margin-top: 8px;   /* the same space above, but the bar sits flush under the top bar */
+}
 .mplens-picks-tabs { display: flex; flex: none; padding: 2px; border-radius: 18px; background: var(--secondary-button-background, rgba(128, 128, 128, 0.16)); }
 .mplens-picks-tabs button {
   all: unset; box-sizing: border-box; padding: 6px 14px; border-radius: 16px; cursor: pointer;

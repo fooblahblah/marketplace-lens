@@ -170,11 +170,27 @@ try {
     let seen = await look();
     check(seen.cards === 29 && !seen.head && !seen.skel && !seen.next && !seen.fbskel && !seen.fbCard && seen.rail && seen.bar && seen.loc && seen.left >= seen.railRight,
           `page with a rail, a heading and loading tiles (${frame === "1" ? "marked as navigation" : "nothing marked"}): only the feed's column is replaced (${JSON.stringify(seen)})`);
+    // the switch, status and Check again stay under the top bar as the page scrolls
+    const pinned = () => b.ev(`(() => { scrollTo(0, 900); const r = document.querySelector("#mplens-picks .mplens-picks-bar").getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left + 40, r.top + r.height / 2);
+      return { scrolled: scrollY, top: Math.round(r.top), onTop: !!hit && !!hit.closest(".mplens-picks-bar") }; })()`, page.sessionId);
+    await sleep(300);
+    let pin = await pinned();
+    await sleep(300);
+    pin = await pinned();
+    check(pin.scrolled >= 900 && pin.top === 56 && pin.onTop, `scrolled down: the bar stays just under the top bar, over the cards (${JSON.stringify(pin)})`);
+    await b.ev(`scrollTo(0, 0); 1`, page.sessionId);
     await b.ev(`[...document.querySelectorAll("#mplens-picks [role=tab]")].find((t) => t.textContent === "Today's picks").click()`, page.sessionId);
     await sleep(800);
     seen = await look();
     check(seen.head && seen.skel && seen.next && seen.fbskel && seen.fbCard && seen.rail && seen.left >= seen.railRight && seen.bottom <= seen.headTop,
           `…and Today's picks is whole again, the switch above its heading (${JSON.stringify(seen)})`);
+    // a long feed of Facebook's below the switch, as on the real page
+    await b.ev(`document.getElementById("mplens-picks").parentElement.style.minHeight = "4000px"; 1`, page.sessionId);
+    await sleep(300);
+    pin = await pinned();
+    check(pin.top === 56 && pin.onTop, `…and on Today's picks the switch stays reachable too (${JSON.stringify(pin)})`);
+    await b.ev(`scrollTo(0, 0); 1`, page.sessionId);
     await b.ev(`[...document.querySelectorAll("#mplens-picks [role=tab]")].find((t) => t.textContent === "My picks").click()`, page.sessionId);
     await sleep(500);
     await close(page);

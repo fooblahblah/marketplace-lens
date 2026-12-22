@@ -182,6 +182,11 @@ the features; this file is the working context.
     unless `#mplens-picks` is in the page: it is placed by Facebook's rows
     (`place`, told of each new row after the row has its class), and a
     feed drawn late as one container once left the page blank.
+  - The bar (switch, status, Check again) stays on screen under
+    Facebook's top bar (`pin`: the bottom of whatever is fixed at the top
+    of the window, and the page's own background, as CSS variables; sticky
+    in content.css; on Today's picks `#mplens-picks` itself sticks). It
+    used to scroll away with the cards (owner, Dec 22 2026).
   - The pill and the hidden list are My picks' while it shows
     (`setPillCounts`, `setHiddenSource`: "n new · m hidden", each left-out
     listing with its reason, Show / Always). × = `core.dismiss` (same
