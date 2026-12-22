@@ -80,6 +80,12 @@ the features; this file is the working context.
   screen and below first" order, used for a full one while scrolled down,
   put the last listings in the top row. The debug report's `layout` counts
   stale shifts and wake-ups.
+  A pass measures every row, so it costs more as the feed grows; asked for
+  several times in a frame (card verdicts, new rows, row resizes, late
+  dates) it runs once, in the next animation frame (or a 100 ms timer in a
+  hidden tab); a wake-up and a new load marker run it at once (`compactNow`).
+  On a mock feed of 840 listings (`lab/growth-profile.mjs`) this took the
+  extension's time per listing from 1.7-1.9 ms to 1.0-1.2 ms (Dec 22 2026).
 - Listing dates: Facebook's data has `creation_time` (Unix s) on every listing
   (cards don't show it). `page-hooks.js` reads it from the page's embedded JSON
   `<script>`s (watched only until 5 s after load) and from GraphQL answers

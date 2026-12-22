@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<!-- A feed that keeps growing (?max=, default 700 listings): rows of 7 come
+     in "load more" answers every 400 ms, each listing with its creation_time;
+     1 in 40 is under a day old. For measuring how the extension's work per
+     listing changes as the page gets long. -->
+<html><head><meta charset="utf-8"><style>
+body { margin: 0; font: 14px sans-serif } #feed { width: 1900px }
+.row { display: flex; flex-wrap: wrap; margin: -4px }
+.c { flex: 1 1 0px; min-width: 242px; max-width: 381px; padding: 0 4px; display: flex; flex-direction: column }
+.c .img { height: 260px; background: #ccc } .c a > div { display: block }
+</style></head><body><div id="feed"></div>
+<script>
+const MAX = Number(new URLSearchParams(location.search).get("max")) || 700;
+const now = Math.round(Date.now() / 1000), H = 3600, D = 86400;
+let n = 50000;
+const age = (id) => (id % 40 === 0 ? 5 * H : 3 * D + (id % 97) * D);
+const listing = (id) => ({ __typename: "GroupCommerceProductItem", id: String(id), marketplace_listing_title: "Item " + id,
+                           creation_time: now - age(id), listing_price: { amount: "10" } });
+function row(ids) {
+  const r = document.createElement("div"); r.className = "row";
+  for (const id of ids) {
+    const c = document.createElement("div"); c.className = "c";
+    c.innerHTML = '<a href="/marketplace/item/' + id + '/"><div class="img"></div><div>$' + (id % 900 + 10) + '</div><div>Item ' + id + '</div><div>Denver, CO</div></a>';
+    r.append(c);
+  }
+  const wrap = document.createElement("div"); wrap.append(r);
+  document.getElementById("feed").append(wrap);
+}
+window.loaded = 0;
+function more() {
+  if (loaded >= MAX) return;
+  const ids = []; for (let i = 0; i < 14; i++) ids.push(++n);
+  const answer = JSON.stringify({ data: { feed: { edges: ids.map((id) => ({ node: { listing: listing(id) } })) } } });
+  const x = new XMLHttpRequest();
+  x.open("POST", "/api/graphql/");
+  x.addEventListener("load", () => { row(ids.slice(0, 7)); row(ids.slice(7)); loaded += 14; setTimeout(more, 400); });
+  x.send(new URLSearchParams({ fb_api_req_friendly_name: "MarketplaceCometBrowseFeedLightPaginationQuery", mock_response: answer }).toString());
+}
+setTimeout(more, 500);
+</script></body></html>

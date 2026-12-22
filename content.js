@@ -1334,7 +1334,25 @@
     return cell.dataset.mplensTile === "ok" || cell.dataset.mplensTile === "card";
   }
 
+  // A pass measures every row on the page, so it costs more as the feed
+  // grows; asked for many times in one frame (each card verdict, new row,
+  // row resize, late listing dates), it runs once, before the frame is drawn.
+  // A hidden tab draws no frames: there the timer runs it.
+  let compactQueued = false;
   function compactIfDirty() {
+    if (!compactDirty || compactQueued) return;
+    compactQueued = true;
+    const run = () => {
+      if (!compactQueued) return;
+      cancelAnimationFrame(frame); clearTimeout(timer);
+      compactNow();
+    };
+    const frame = requestAnimationFrame(run), timer = setTimeout(run, 100);
+  }
+
+  // the pass itself, at once (a wake-up measures what moved right after it)
+  function compactNow() {
+    compactQueued = false;
     if (!compactDirty) return;
     compactDirty = false;
     const why = [...dirtyWhy].join(", ");
@@ -1672,7 +1690,8 @@
   // re-laying out) move the slots
   const rowWatch = new ResizeObserver(() => { markDirty("row resized"); compactIfDirty(); });
   // page-hooks.js tagged a new load marker: draw it below the last card
-  document.addEventListener("mplens-marker", () => { markDirty("new load marker"); compactIfDirty(); });
+  // (at once: page-hooks.js reads where it's drawn right after; once a batch)
+  document.addEventListener("mplens-marker", () => { markDirty("new load marker"); compactNow(); });
   // gaps that scroll onto the screen (above it, you scrolled back) are filled
   // once you stop scrolling
   let scrollTimer = null;
@@ -1697,7 +1716,7 @@
     // card pulled up from far below to fill a gap doesn't drag the page)
     const seen = onScreenCells();
     requestRepack("woke up");
-    compactIfDirty();
+    compactNow();
     const moves = seen.filter(({ cell }) => cell.isConnected && isShown(cell))
       .map(({ cell, top }) => cell.getBoundingClientRect().top - top).sort((a, b) => a - b);
     const median = moves.length ? moves[Math.floor(moves.length / 2)] : 0;
@@ -2382,7 +2401,7 @@
   // card processing and layout passes started by anything else (image
   // verdicts, scrolling, resizes)
   processAnchors = timed(processAnchors);
-  compactIfDirty = timed(compactIfDirty);
+  compactNow = timed(compactNow);
 
   function onMutations(mutations) {
     if (location.href !== lastHref) {             // FB SPA navigation
