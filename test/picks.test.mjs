@@ -236,6 +236,94 @@ try {
   check((await ids(page)).length === 15 && !/weren't checked/.test((await text(page, "#mplens-picks .mplens-picks-status")) || ""), "image filter off: the cards at once, no notice");
   await close(page);
 
+  // --- ×, the hidden list, the pill ---
+  const age = (id) => { for (const list of Object.values(FIXTURES)) for (const f of list) if (f.id === id) return f.noDate ? Infinity : f.ageS; };
+  const newestFirst = (list) => list.every((id, i) => !i || age(id) >= age(list[i - 1]));
+  const pill = (pg) => text(pg, "#mplens-launcher .mplens-count");
+  const rect = (pg, id) => b.ev(`(() => { const r = document.querySelector('#mplens-picks .mplens-pick[data-id="${id}"]').getBoundingClientRect(); return Math.round(r.x) + "," + Math.round(r.y); })()`, pg.sessionId);
+  const hiddenRows = (pg) => b.ev(`[...document.querySelectorAll("#mplens-hidden-panel .mplens-hp-row")].map((r) => r.querySelector(".mplens-hp-title").textContent + " | " + r.querySelector(".mplens-hp-meta").textContent)`, pg.sessionId);
+  const rowButton = (pg, title, label) => b.ev(`(() => { const row = [...document.querySelectorAll("#mplens-hidden-panel .mplens-hp-row")].find((r) => r.querySelector(".mplens-hp-title").textContent === ${JSON.stringify(title)});
+    const btn = row && [...row.querySelectorAll("button")].find((x) => x.textContent === ${JSON.stringify(label)}); if (btn) btn.click(); return !!btn; })()`, pg.sessionId);
+  await store("sync", { mySearches: ["dirt bike", "odd bike"] });
+  await b.ev(`chrome.storage.local.remove(["picksLook", "dismissed", "allowed"])`, pop.sessionId);
+  page = await b.open(HOME);
+  await sleep(4000);
+  let list = await ids(page);
+  check(list.length === 21 && newestFirst(list) && (await b.ev(`!document.querySelector("#mplens-picks .mplens-picks-since")`, page.sessionId)),
+        `two searches: ${list.length} cards, newest first; on the first visit ever nothing is marked new`);
+  check(/^4 hidden/.test((await pill(page)) || ""), `the pill counts what My picks left out (${await pill(page)})`);
+  const [third, fourth] = [list[2], list[3]];
+  const thirdAt = await rect(page, third);
+  check((await b.ev(`(() => { const x = document.querySelector('#mplens-picks .mplens-pick[data-id="${third}"] .mplens-pick-x'); if (x) x.click(); return !!x; })()`, page.sessionId)) === true, "a card has a ×");
+  await sleep(600);
+  let after = await ids(page);
+  check(!after.includes(third) && after.join(" ") === list.filter((id) => id !== third).join(" ") && (await rect(page, fourth)) === thirdAt,
+        `×: the card goes, the next ones close up, the order stays (${after.slice(0, 4).join(" ")})`);
+  check(!!((await local("dismissed")) || {})[third] && (await b.ev(`location.href`, page.sessionId)).includes("page=fresh-home"), "the dismissal is remembered; the listing wasn't opened");
+  check(/^5 hidden/.test((await pill(page)) || ""), `and counted as hidden (${await pill(page)})`);
+  await b.ev(`document.querySelector("#mplens-toast button").click()`, page.sessionId);
+  await sleep(600);
+  after = await ids(page);
+  check(after.join(" ") === list.join(" ") && !((await local("dismissed")) || {})[third], `Undo puts it back where it was (${after.slice(0, 4).join(" ")})`);
+  await b.ev(`document.querySelector("#mplens-launcher .mplens-count").click()`, page.sessionId);
+  await sleep(400);
+  let rows = await hiddenRows(page);
+  check(rows.length === 4 && ["Sold bike | $1,050 · sold", "Shipped bike | $1,070 · ships to you", "Twin bike | $500 · repeat of a listing above", "No photo, price or place | no city / group post"].every((x) => rows.includes(x)),
+        `the hidden list names each and why (${rows.join("; ")})`);
+  check(await rowButton(page, "Sold bike", "Show"), "a row has Show");
+  await sleep(500);
+  after = await ids(page);
+  let i = after.indexOf("7005");
+  check(i > 0 && age(after[i - 1]) <= age("7005") && age(after[i + 1]) >= age("7005") && after.length === 22, `Show draws its card between its neighbours by date (${after.slice(i - 1, i + 2).join(" ")})`);
+  check((await hiddenRows(page)).length === 3 && /^3 hidden/.test((await pill(page)) || ""), `and takes it off the list (${await pill(page)})`);
+  await rowButton(page, "Shipped bike", "Always");
+  await sleep(500);
+  check((await ids(page)).includes("7007") && !!((await local("allowed")) || {})["7007"], "Always draws it too, and remembers");
+  await close(page);
+
+  // --- new since the last look ---
+  const HOUR = 3600000;
+  await store("local", { picksLook: { t: Date.now() - 2 * HOUR, mark: Date.now() - 5 * HOUR } });
+  page = await b.open(HOME);
+  await sleep(4000);
+  const since = () => b.ev(`(() => { const kids = [...document.querySelector("#mplens-picks .mplens-picks-grid").children];
+    const at = kids.findIndex((k) => k.classList.contains("mplens-picks-since"));
+    return { text: at < 0 ? null : kids[at].textContent, before: kids.slice(0, Math.max(at, 0)).map((k) => k.dataset.id), after: kids.slice(at + 1).filter((k) => k.dataset.id).map((k) => k.dataset.id) }; })()`, page.sessionId);
+  let sn = await since();
+  check((await ids(page)).includes("7007") && !(await ids(page)).includes("7005"), "after a reload: the listing set to Always is drawn, the one only shown isn't");
+  check(sn.text && /New since \d/.test(sn.text) && sn.before.length === 9 && sn.before.every((id) => age(id) < 7200) && sn.after.every((id) => age(id) >= 7200),
+        `last looked 2 hours ago: a line after the listings posted since (${sn.text}; ${sn.before.length} above it)`);
+  check(/^9 new · 3 hidden/.test((await pill(page)) || ""), `the pill counts the new ones (${await pill(page)})`);
+  await close(page);
+  page = await b.open(HOME);
+  await sleep(4000);
+  sn = await since();
+  check(sn.before.length === 9, `looking again at once: still marked from the same moment (${sn.before.length})`);
+  await close(page);
+  const look = await local("picksLook");
+  await store("local", { picksLook: { t: Date.now() - 11 * 60000, mark: look.mark } });
+  page = await b.open(HOME);
+  await sleep(4000);
+  sn = await since();
+  const look2 = await local("picksLook");
+  check(sn.before.join(" ") === "1001" && Math.abs(look2.mark - (Date.now() - 11 * 60000)) < 60000, `after more than ten minutes away: new since that visit (${sn.before.join(" ")}; ${sn.text})`);
+
+  // --- Check again ---
+  before = server.searches.length;
+  await sleep(5000);
+  check(server.searches.length === before, "nothing is asked again by itself");
+  await b.ev(`window.__least = 99; window.__samples = 0; window.__timer = setInterval(() => { window.__samples++;
+    window.__least = Math.min(window.__least, document.querySelectorAll("#mplens-picks .mplens-pick").length); }, 50); 1`, page.sessionId);
+  check((await b.ev(`(() => { const x = document.querySelector("#mplens-picks .mplens-picks-again"); if (x) x.click(); return !!x; })()`, page.sessionId)) === true, "there is a Check again button");
+  await sleep(4000);
+  const least = await b.ev(`clearInterval(window.__timer); [window.__least, window.__samples]`, page.sessionId);
+  check(sentSince(before) === "dirt bike, odd bike" && (await ids(page)).length === 22 && least[0] > 0 && least[1] > 40,
+        `Check again asks each search once more; the page is never empty meanwhile (${sentSince(before)}; least ${least[0]} cards in ${least[1]} looks)`);
+  sn = await since();
+  check(sn.before.join(" ") === "1001", "and keeps what counts as new");
+  await close(page);
+  await b.ev(`chrome.storage.local.remove(["dismissed", "allowed"])`, pop.sessionId);
+
   // --- no search words ---
   await store("sync", { mySearches: [] });
   before = server.searches.length;

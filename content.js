@@ -2038,6 +2038,16 @@
     setDismissed(id, null);
     sendExample("imageExampleRemove", { ids: [id] });
     fullPass();
+    tell(undismissFns, id);
+  }
+  // × on a listing of My picks (picks.js): the same from its data
+  function dismissListing(l) {
+    const title = l.title || "";
+    setDismissed(l.id, { t: Date.now(), title });
+    if (fbPhoto(l.photo)) sendExample("imageExampleAdd", { items: [{ id: l.id, image_url: l.photo, title }] });
+    const anchors = document.querySelectorAll(`a[href*="/marketplace/item/${l.id}"]`);
+    if (anchors.length) { markDirty("dismiss"); processAnchors(anchors); }
+    showToast(l.id);
   }
 
   let toastEl = null, toastTimer = null;
@@ -2199,7 +2209,7 @@
         return;
       }
       const onCount = target.closest(".mplens-count") &&
-        (hiddenCells().length > 0 || launcherEl.classList.contains("mplens-warn"));
+        ((pillCounts ? pillCounts.hidden : hiddenCells().length) > 0 || launcherEl.classList.contains("mplens-warn"));
       const [open, close] = onCount ? [hiddenPanelEl, panelEl] : [panelEl, hiddenPanelEl];
       close.classList.remove("open");
       placePanels();
@@ -2233,7 +2243,8 @@
     launcherEl.classList.toggle("mplens-off", !settings.enabled);
     launcherEl.querySelector(".mplens-onoff").setAttribute("aria-checked", String(!!settings.enabled));
     if (hiddenPanelEl.classList.contains("open")) renderHiddenPanel();
-    const n = settings.enabled ? document.querySelectorAll(HIDDEN_SEL).length : 0;
+    // My picks showing (picks.js): what it left out, not Facebook's hidden grid
+    const n = !settings.enabled ? 0 : pillCounts ? pillCounts.hidden : document.querySelectorAll(HIDDEN_SEL).length;
     const working =
       settings.enabled && settings.radiusEnabled && !!center && pending.size > 0;
     launcherEl.classList.toggle("mplens-working", working);
@@ -2258,13 +2269,17 @@
     if (settings.radiusEnabled && center) parts.push(`≤${settings.radiusMiles}mi`);
     if (settings.recency) parts.push(settings.recency === 1 ? "24h" : `${settings.recency}d`);
     const suffix = parts.length ? " · " + parts.join(" · ") : "";
-    countEl.textContent = `${n} hidden${suffix}`;
+    const fresh = pillCounts && pillCounts.fresh ? `${pillCounts.fresh} new · ` : "";
+    countEl.textContent = `${fresh}${n} hidden${suffix}`;
   }
 
   /* ---------- "n hidden" list ---------- */
   function hiddenCells() {
     return [...document.querySelectorAll(HIDDEN_SEL)];
   }
+  // My picks (picks.js) lists what it left out instead, and counts for the pill
+  let hiddenSource = null;                 // () => [{ id, title, price, reason, thumb, show() }]
+  let pillCounts = null;                   // { fresh, hidden }
 
   function describeHidden(cell) {
     const anchor = cell.matches(ITEM_SEL) ? cell : cell.querySelector(ITEM_SEL);
@@ -2280,9 +2295,9 @@
   }
 
   function renderHiddenPanel() {
-    const items = [];
+    const items = hiddenSource ? hiddenSource() : [];
     const seen = new Set();
-    for (const cell of hiddenCells()) {
+    for (const cell of hiddenSource ? [] : hiddenCells()) {
       const it = describeHidden(cell);
       if (it.id && seen.has(it.id)) continue;
       if (it.id) seen.add(it.id);
@@ -2347,7 +2362,8 @@
     const actions = document.createElement("div");
     actions.className = "mplens-hp-actions";
     const show = button("Show", "Show it on this page until you reload", () => {
-      revealFrom(it.cell.querySelector(".mplens-show") || it.cell, it.cell);
+      if (it.show) it.show();
+      else revealFrom(it.cell.querySelector(".mplens-show") || it.cell, it.cell);
     });
     actions.appendChild(show);
     if (it.id) {
@@ -2355,6 +2371,7 @@
         const entry = { t: Date.now(), title: it.title };
         if (dismissed[it.id]) setDismissed(it.id, null);
         setAllowed(it.id, entry);
+        if (it.show) { it.show(); return; }
         markDirty("always show");
         processAnchors(document.querySelectorAll(`a[href*="/marketplace/item/${it.id}"]`));
       }));
@@ -2679,7 +2696,7 @@
   }
 
   /* ---------- what picks.js (My picks) uses of this script ---------- */
-  const pageFns = [], settingsFns = [], recheckFns = [], feedFns = [];
+  const pageFns = [], settingsFns = [], recheckFns = [], feedFns = [], undismissFns = [];
   function tell(fns, ...args) {
     for (const fn of fns) { try { fn(...args); } catch (e) { if (DEBUG) console.log("[mplens] " + (e && e.stack || e)); } }
   }
@@ -2739,6 +2756,11 @@
     // fn(ids | null): what judge would say for these listings (null: any) may have changed
     onRecheck: (fn) => { recheckFns.push(fn); },
     reasonLabel, ageLabel, drawAge: renderAge,
+    // × on a listing (remembered, its photo an example, the Undo toast); fn(id) when Undo is clicked
+    dismiss: dismissListing, onUndismiss: (fn) => { undismissFns.push(fn); },
+    // while set, the hidden list shows fn()'s items and the pill these counts
+    setHiddenSource(fn) { hiddenSource = fn || null; scheduleBadge(); },
+    setPillCounts(c) { pillCounts = c || null; scheduleBadge(); },
     // Facebook's own grid hidden: its load marker is no longer drawn closer;
     // shown again: everything is laid out afresh
     pauseFeed(on) {
