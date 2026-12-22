@@ -4,7 +4,7 @@
 
 **Goal:** On the Marketplace home page, a "Fresh" view that runs a few newest-first searches itself, merges them newest first, applies every existing filter, and draws its own grid.
 
-**Architecture:** `page-hooks.js` (page's world) learns the shape of Facebook's search request on search pages and sends searches on request; two pure modules hold the logic that needs no browser (`fresh-request.js`: build requests, read answers; `fresh-merge.js`: merge, padding, what is safe to draw). `content.js` exposes its rules through a small object (`MPLENS_CORE`); a new `fresh.js` owns the view. **Phase 1 (Tasks 0-2) is a go / no-go test build; Phase 2 (Tasks 3-8) is built only after the owner's debug report shows that asking from the home page works.**
+**Architecture:** `page-hooks.js` (page's world) learns the shape of Facebook's search request on search pages and sends searches on request; two pure modules hold the logic that needs no browser (`fresh-request.js`: build requests, read answers; `fresh-merge.js`: merge, padding, what is safe to draw). `content.js` exposes its rules through a small object (`MPLENS_CORE`); a new `fresh.js` owns the view. **Phase 1 (Tasks 0-2) was a go / no-go test build: go (Dec 22 2026, way B). Phase 2 (Tasks 3-8) builds "My picks" first, the owner's choice after the measurements: the same grid fed by one "Suggested" search per search word. Fresh itself (newest-first searches, merged) follows as another tab and gets its own plan.**
 
 **Tech Stack:** Chrome MV3 extension, plain JS, no build step. Tests: plain `node` for the pure modules; headless Chromium over CDP (`test/cdp.mjs`) with the HTTPS mock of Facebook (`test/mock-server.mjs`) for the rest.
 
@@ -17,18 +17,18 @@
 - Session tokens (every request-body parameter outside `RECIPE_KEYS`, and all request headers) stay in `page-hooks.js` memory: never in an event, `chrome.storage`, the debug report or a log.
 - The extension asks Facebook only when the owner opens Fresh or clicks "Check again" (Phase 1: one test per home-page load, debug mode only, at most ten requests). Never on a timer, in a hidden tab, or from `background.js`.
 - Text from Facebook (titles, places, prices, seller names) is drawn with `textContent` only; a photo is drawn only if its address is `https://` on a `fbcdn.net` host.
-- Fresh exists only on the home page: `location.pathname` matches `/^\/marketplace\/?$/` and the address has no `query` parameter.
-- Fresh's nodes live under one element with id `mplens-fresh` (ids starting `mplens-` are already skipped by `isOurs`); a card is **not** an `<a href="…/marketplace/item/…">` (the card pipeline would adopt it): it is a `div[role=link]` that opens `/marketplace/item/<id>/` with `window.open(…, "_blank", "noopener")`.
-- Values from the spec: search depth 6 pages; padding = a listing 3600 s or more newer than the one before it in the same search; photo wait 10 s; "last look" kept for visits within 10 minutes; default searches `dirt bike`, `mountain bike`; day list = `recency` days (7 when "any time"), today first.
+- My picks (and later Fresh) exists only on the home page: `location.pathname` matches `/^\/marketplace\/?$/` and the address has no `query` parameter.
+- The view's nodes live under one element with id `mplens-picks` (ids starting `mplens-` are already skipped by `isOurs`); a card is **not** an `<a href="…/marketplace/item/…">` (the card pipeline would adopt it): it is a `div[role=link]` that opens `/marketplace/item/<id>/` with `window.open(…, "_blank", "noopener")`.
+- Values from the spec: one "Suggested" page a search word; a search not answered within 4 s goes after what is drawn; photo wait 10 s; "last look" kept for visits within 10 minutes; default searches `dirt bike`, `mountain bike`; day list = `recency` days (7 when "any time"), today first. (For Fresh, later: depth 6 pages; padding = a listing 3600 s or more newer than the one before it.)
 - Run browser tests as `MPLENS_CHROME=/usr/bin/chromium node test/<name>.test.mjs`. Scratch trees go under `~/.cache/claude-scratch/fresh-<purpose>/`, removed with `claude-clean`; `rm` is not available.
 
 ## Review Focus
 
 Inputs the spec implies that are most likely to bite; each has a test in the task named.
 1. A listing with no photo, no price or no place: the card is still drawn (blank photo box, no price line) and the rules treat it as Facebook's cards without them are treated (Task 4).
-2. Facebook answers a later page with status 200 and an error document, or a login page: that search stops as "error", what is drawn stays, the other search continues (Tasks 3, 4).
-3. Leaving the home page for a search or a category without a reload, and coming back: nothing of Fresh shows elsewhere, late answers are dropped, and Fresh comes back with what it had, without asking again (Task 4).
-4. The extension switched off (pill toggle) or "Fresh searches" emptied while Fresh is on: Facebook's grid returns untouched; with no search words Fresh says so and sends nothing (Tasks 4, 7).
+2. Facebook answers one of the searches with status 200 and an error document, or a login page: that search counts as failed, the others' listings are drawn, the status names it (Tasks 3, 4).
+3. Leaving the home page for a search or a category without a reload, and coming back: nothing of My picks shows elsewhere, late answers are dropped, and it comes back with what it had, without asking again (Task 4).
+4. The extension switched off (pill toggle) or "My searches" emptied while My picks is on: Facebook's grid returns untouched; with no search words it says so and sends nothing (Tasks 4, 7).
 5. A title containing markup (`<img src=x onerror=…>`) or a photo address on another host: shown as text; no photo requested (Task 4).
 
 ---
@@ -119,102 +119,99 @@ Inputs the spec implies that are most likely to bite; each has a test in the tas
 
 ---
 
-## Phase 2: the feed (only after "go")
+## Phase 2: My picks
 
-### Task 3: `fresh-merge.js`: merge, padding, what is safe to draw
+Gate result (owner's debug report, Dec 22 2026): asking from the home page works with way B (the other ways untested); "Suggested" gives 15 on-topic listings a search and an empty second page. Throughout this phase a search is `ask({ query, sort: "suggested" })`, first page only.
+
+### Task 3: `picks-pool.js`: pool the searches' answers
 
 **Files:**
-- Create: `fresh-merge.js`, `test/fresh-merge.test.mjs`
+- Create: `picks-pool.js`, `test/picks-pool.test.mjs`
 
 **Interfaces:**
-- Produces: a classic script setting `globalThis.MPLENS_FRESH_MERGE = { createMerge, PADDING_JUMP_S: 3600 }`.
-- `createMerge({ terms: string[], maxPages = 6, recencyDays = 0, nowMs }): Merge`
-  - `Merge.addPage(term, { listings, endCursor, hasNext, error }): { more: boolean, cursor: string | null }`: takes one answered page; `more` says whether to ask this term's next page (with `cursor`).
-  - `Merge.take(): Listing[]`: the listings now safe to draw, newest first, each returned once, each with `terms: string[]` (the searches it came from).
-  - `Merge.status(): [{ term, pages, kept, stopped: null | "padding" | "age" | "pages" | "end" | "error" }]`, `Merge.done(): boolean`.
-- Rules: within a term, a listing whose `t` is `PADDING_JUMP_S` or more above the previous kept listing's `t` stops the term as `"padding"`; it and everything after it are dropped. A listing older than `recencyDays` (when set) stops the term as `"age"`. A page with `error` or no listings stops it as `"error"` / `"end"`; `hasNext` false as `"end"`; the `maxPages`-th page as `"pages"`. A listing without `t` is kept at the previous one's time. One entry per `id`: the first seen stays, later ones only add their term.
-- Safe to draw: a term still loading has "reached" the `t` of its last kept listing (`Infinity` before its first page). `take()` returns pooled listings with `t >=` the highest "reached" among terms still loading; once every term has stopped, all of them. A listing that arrives newer than something already taken is returned on a later `take()` (the view appends it; drawn cards never move).
+- Produces: a classic script setting `globalThis.MPLENS_PICKS_POOL = { createPool }`.
+- `createPool({ terms: string[], nowMs: () => number, waitMs = 4000 }): Pool`
+  - `Pool.add(term, { listings, error })`: one search's answer (each term once; a second answer for a term is ignored).
+  - `Pool.take(): Listing[]`: nothing until every term has answered or `waitMs` has passed since the pool was made; then everything not yet returned, newest first (`t` descending; a listing without `t` last), each listing once, with `terms: string[]`. Answers that come later are returned by later `take()` calls (the view appends them).
+  - `Pool.status(): [{ term, listings: number, state: "waiting" | "ok" | "empty" | "error", error: string | null }]`, `Pool.done(): boolean` (every term answered).
+- One entry per `id` across terms: the first seen stays, later ones only add their term.
 
-- [ ] **Step 1: Write `test/fresh-merge.test.mjs`** (plain node). Assertions:
-  - Two terms, one page each, both `hasNext: false`: `take()` is every listing newest first, a shared id once with both terms.
-  - Term A's first page (ages 1-10 h) arrives; term B hasn't answered: `take()` is empty. B's first page (ages 2-5 h, `hasNext` true) arrives: `take()` returns only listings 5 h old or newer. B stops: the rest come out.
-  - Padding: a page whose 10th listing is 2 h newer than the 9th keeps 9, `stopped "padding"`, `more false`. A 20-minute inversion keeps both.
-  - `recencyDays: 1`: a 30 h listing stops the term as `"age"`; it isn't returned.
-  - Six pages with `hasNext` true: the sixth returns `more false`, `stopped "pages"`.
-  - `error` on page 2: `stopped "error"`, page 1's listings still returned; the other term is unaffected.
-  - A listing without `t` doesn't throw and keeps its place.
+- [ ] **Step 1: Write `test/picks-pool.test.mjs`** (plain node; a settable clock for `nowMs`). Assertions:
+  - Two terms answered: `take()` is every listing newest first; a shared id once, with both terms; a second `take()` is empty.
+  - One of two answered, clock at 1 s: `take()` is empty. Clock at 4.1 s: `take()` returns the answered term's listings; the other's answer later comes out of the next `take()`, newest first among themselves, and nothing already returned is repeated.
+  - An answer with `error` and no listings: `state "error"`; an empty one: `"empty"`; the pool is `done()` and the other term's listings come out.
+  - A second `add` for the same term changes nothing. A listing without `t` sorts last and doesn't throw.
 - [ ] **Step 2:** Run it. Expected: fails (module not found).
-- [ ] **Step 3:** Implement `fresh-merge.js`.
+- [ ] **Step 3:** Implement `picks-pool.js`.
 - [ ] **Step 4:** Run it. Expected: all `PASS`.
-- [ ] **Step 5:** Commit "Fresh: merge searches newest first, stop at Facebook's padding".
+- [ ] **Step 5:** Commit "My picks: pool the searches' answers".
 
-### Task 4: The Fresh view: switch, grid, cards, rules without photos
+### Task 4: The My picks view: switch, grid, cards, rules without photos
 
 **Files:**
-- Create: `fresh.js`, `test/fresh.test.mjs`
-- Modify: `manifest.json` (isolated-world list: `["image-categories.js", "fresh-merge.js", "content.js", "fresh.js"]`), `content.js` (core object at the end of the IIFE; `moveLoadMarker`; `onMutations` page-change branch; `REASONS`; remove Task 2's automatic debug ask), `content.css`, `test/fresh-fixtures.mjs`
+- Create: `picks.js`, `test/picks.test.mjs`
+- Modify: `manifest.json` (isolated-world list: `["image-categories.js", "picks-pool.js", "content.js", "picks.js"]`), `content.js` (core object at the end of the IIFE; `moveLoadMarker`; `onMutations` page-change branch; `REASONS`; the setting `freshSearches` renamed `mySearches`; remove Task 2's automatic debug ask, its measurements and `fresh.test`), `content.css`, `test/fresh-fixtures.mjs`, `test/fresh-ask.test.mjs`
 
 **Interfaces:**
-- Consumes: `askFresh` (Task 2), `MPLENS_FRESH_MERGE` (Task 3).
-- Produces `globalThis.MPLENS_CORE` (set by `content.js`, read by `fresh.js`):
+- Consumes: `askFresh` (Task 2), `MPLENS_PICKS_POOL` (Task 3).
+- Produces `globalThis.MPLENS_CORE` (set by `content.js`, read by `picks.js`):
   - `settings(): object` (the live settings), `onSettings(fn)`, `onPage(fn)` (called after `init` and on every address change), `isHome(): boolean` (the Global Constraints test, and `settings.enabled`).
-  - `ask({ query, cursor }): Promise<answer>` (= `askFresh`), `hasRecipe(): boolean`.
+  - `ask({ query, sort }): Promise<answer>` (= `askFresh`), `hasRecipe(): boolean`.
   - `judge(l: Listing): { state: "show" | "hide" | "pending", reason?: string, filterDown?: boolean }`: the card pipeline's decision from data. Order: `allowed[id]` → show; `dismissed[id]` → hide `"dismissed"`; `l.sold` → hide `"sold"`; then `evaluate(d, id)` with `listedAt.set(id, l.t)` first and `d = { price, priceText, location: l.place || null, title, sponsored: false, shipped, text }`, where `shipped` = `l.delivery` non-empty and without `"IN_PERSON"`, and `text` = price text, title and place joined with `" · "`, lower-cased; a hide that is `cacheable` is remembered as today. Remembered rejections (`rejected`) are **not** consulted: the rules run again from the data, which costs nothing and gives the hidden list the real reason. With `settings.localPickupOnly`, a `shipped` listing is hidden as `"shipped"` even when `hideShipped` is off. Photos: Task 5.
   - `onRecheck(fn(ids: string[] | null))`: called when a place lookup or photo answer changes what `judge` would say for those ids (`null`: everything).
   - `reasonLabel(reason)`, `ageLabel(t)`, `pauseFeed(on: boolean)` (while on, `moveLoadMarker` never draws the marker closer: `ahead` is false).
   - `REASONS.sold = "sold"`.
-- `fresh.js` owns: storage.local `freshOn` (boolean, the switch's last choice; absent = Today's picks); element `#mplens-fresh` (bar + grid) inserted before Facebook's feed root; root class `mplens-fresh-on`. Feed root = the lowest common ancestor of every `.mplens-row` and every `[data-mplens-sentinel]` on the page, marked with class `mplens-fb-feed`; CSS hides it with `display: none !important` under `html.mplens-fresh-on`, and until it's found, keeps every Facebook card transparent.
-- Bar: two buttons `Fresh` / `Today's picks` (`role="tab"`, `aria-selected`), shown on the home page whether Fresh is on or not; a status text (`Checking 2 searches…`, `34 listings · checked 10:42 am`); `Check again` (Task 6 wires it).
-- Flow on opening Fresh (switch click, or page load with `freshOn`): `terms` = `freshSearches` trimmed, blanks and repeats dropped. No terms → message "Add search words under Fresh searches in the settings", nothing sent. No recipe → message + link (below). Else one `createMerge`, `ask` each term's first page at once, then each term's next page while `addPage` says `more`; after every page `take()` → the draw queue. Answers for a run that is no longer current (left the page, switched off, checked again) are dropped.
+- `picks.js` owns: storage.local `picksOn` (boolean, the switch's last choice; absent = Today's picks); element `#mplens-picks` (bar + grid) inserted before Facebook's feed root; root class `mplens-picks-on`. Feed root = the lowest common ancestor of every `.mplens-row` and every `[data-mplens-sentinel]` on the page, marked with class `mplens-fb-feed`; CSS hides it with `display: none !important` under `html.mplens-picks-on.mplens-picks-ready`; the `-ready` class is set when the first answer of the first run is in (way B needs a request of Facebook's on the page first), and until then Facebook's grid stays as it is, under the bar.
+- Bar: two buttons `My picks` / `Today's picks` (`role="tab"`, `aria-selected`), shown on the home page whichever is selected; a status text (`Asking 2 searches…`, `34 listings · checked 10:42 am`, `…· "emoto" didn't answer`); `Check again` (Task 6 wires it).
+- Flow on opening My picks (switch click, or page load with `picksOn`): `terms` = `mySearches` trimmed, blanks and repeats dropped. No terms → message "Add search words under My searches in the settings", nothing sent. No recipe → message + link (below). Else one `createPool`, `ask` every term at once; after each answer, and once at 4 s, `take()` → the draw queue. Answers for a run that is no longer current (left the page, switched off, checked again) are dropped.
 - Draw queue: taken listings in order; a pointer moves past each listing whose `judge` state is final: `show` → append a card; `hide` → `leftOut.push({ l, reason })`; it stops at the first `pending` and continues on `onRecheck`. With `settings.hideRepeats`, a listing whose title (4+ characters, lower-cased, spaces collapsed), price and place equal an earlier one's in this run is left out as `"repeat"`. While the run isn't done or the pointer is waiting, one row of placeholder tiles follows the last card (shimmer only while on screen).
-- Card (`div.mplens-fresh-card[role=link][tabindex=0][data-id]`): photo box (an `<img loading="lazy">` only for an `https://…fbcdn.net/` address), the age label (`ageLabel(l.t)`, top right, when `settings.showDates`), price text, title, place, a `Pending` tag when `l.pending`. Click, Enter and middle-click open `/marketplace/item/<id>/` in a new tab. Grid: `display: grid; grid-template-columns: repeat(auto-fill, minmax(<w>px, 1fr)); gap: 8px`, `<w>` = the width of the first Facebook card cell measured before the feed is hidden, else 242.
-- Failure (no recipe; an answer with no listings on a term's first page, from every term; `error: "no answer"`): the grid shows what went wrong in one line and, per term, a link `Search "<term>" newest first` to `/marketplace/search?query=<term>&sortBy=creation_time_descend` (a real `<a>`, same tab). With no recipe the line reads "Fresh needs to see one Facebook search first: open one of these, scroll once, then come back."
-- Leaving home (address change): `#mplens-fresh` is detached and `mplens-fresh-on` removed; coming back re-attaches the same grid without asking again. `settings.enabled` false: the same as leaving.
-- "Donor first" (only if the Task 2 report showed way B or C): the feed root is hidden only once `ask` has answered for the first time; until then Facebook's grid stays as it is, under the bar.
-- Fixtures added: `"odd bike"` (a listing with no photo, price or place; one titled `<img src=x onerror="window.pwned=1">`; one whose photo is on `https://example.com/x.jpg`; one sold; one pending; one with `delivery: ["SHIPPING_ONSITE"]`; two with the same title, price and place under different ids); `"far bike"` (places Denver, CO and Salt Lake City, UT; prices 50 and 5000; a title with "parts").
+- Card (`div.mplens-pick[role=link][tabindex=0][data-id]`): photo box (an `<img loading="lazy">` only for an `https://…fbcdn.net/` address), the age label (`ageLabel(l.t)`, top right, when `settings.showDates`), price text, title, place, a `Pending` tag when `l.pending`. Click, Enter and middle-click open `/marketplace/item/<id>/` in a new tab. Grid: `display: grid; grid-template-columns: repeat(auto-fill, minmax(<w>px, 1fr)); gap: 8px`, `<w>` = the width of the first Facebook card cell measured before the feed is hidden, else 242.
+- Failure (no recipe; no listings from any term; `error: "no answer"`): the grid shows what went wrong in one line and, per term, a link `Search "<term>"` to `/marketplace/search?query=<term>` (a real `<a>`, same tab). With no recipe the line reads "My picks needs to see one Facebook search first: open one of these, scroll once, then come back."
+- Leaving home (address change): `#mplens-picks` is detached and `mplens-picks-on` removed; coming back re-attaches the same grid without asking again. `settings.enabled` false: the same as leaving.
+- Mock: a "Suggested" search (no sort) returns `FIXTURES[query]`'s first 15 in mixed order, as now. Fixtures added: `"emoto"` (15 listings, ages interleaved with the others'); `"slow bike"` (answers after 6 s); `"broken bike"` (the error document); `"nothing"` (no listings); `"odd bike"` (a listing with no photo, price or place; one titled `<img src=x onerror="window.pwned=1">`; one whose photo is on `https://example.com/x.jpg`; one sold; one pending; one with `delivery: ["SHIPPING_ONSITE"]`; two with the same title, price and place under different ids); `"far bike"` (places Denver, CO and Salt Lake City, UT; prices 50 and 5000; a title with "parts"; one 30 h old).
 
-- [ ] **Step 1: Write `test/fresh.test.mjs`.** Set the recipe first by visiting `fresh-search`. Helpers read `#mplens-fresh .mplens-fresh-card` ids in order. Assertions:
+- [ ] **Step 1: Write `test/picks.test.mjs`.** Set the recipe first by visiting `fresh-search`. Helpers read `#mplens-picks .mplens-pick` ids in order. Assertions:
   - `fresh-home` first time: the bar is there, `Today's picks` selected, Facebook's cards visible, no search sent.
-  - Click `Fresh`: within 5 s the cards are the union of both fixtures minus padding, newest first, id `1005` once; no id `99xxxx`; `server.searches` shows both terms' pages 1 and 2 and no third page; Facebook's feed root has `display: none`; no new `BrowseFeed` request in the next 3 s.
-  - Reload: Fresh is on without a click. Click `Today's picks`, reload: off, Facebook's cards shown.
-  - `freshSearches: ["dirt bike", "slow bike"]`: record every card's position whenever a card is added (a MutationObserver in the page); at the end no recorded card ever changed position or disappeared, and the order is newest first except cards appended later.
-  - `freshSearches: ["odd bike"]`: the no-photo listing has a card with a title and no `<img>`; `window.pwned` is undefined and the markup title is visible as text; no request went to `example.com` (no `<img>` for it); the sold one has no card; the pending one has the tag; the shipped one has no card while `hideShipped` is on; one of the two look-alikes has a card.
-  - `freshSearches: ["far bike"]` with `priceMax: 1000`, `keywordsExclude: ["parts"]`, `locationBlock: ["salt lake"]`: only the listings passing all three have cards. With `recency: 1` and a 30 h fixture listing: no card, and the request's day list had 2 numbers.
-  - `freshSearches: ["dirt bike", "broken bike"]`: dirt bike cards are drawn; the status names the search that failed; the page isn't blank.
-  - `freshSearches: []`: the "Add search words" message; `server.searches` unchanged.
-  - Recipe removed from storage: the "needs to see one Facebook search" line and a link per term; nothing sent. `freshSearches: ["nothing"]`: the failure line and links; afterwards `freshRecipe` is gone.
+  - Click `My picks`: within 5 s the cards are the first 15 of both fixtures, newest first, id `1005` once; `server.searches` grew by exactly one request a term, each without a sort and with `cursor null`; Facebook's feed root has `display: none`; no new `BrowseFeed` request in the next 3 s.
+  - Reload: My picks is on without a click. Click `Today's picks`, reload: off, Facebook's cards shown.
+  - `mySearches: ["dirt bike", "slow bike"]`: record every card's position whenever a card is added (a MutationObserver in the page); the dirt bike cards appear at about 4 s, the slow ones after them; no recorded card ever changed position or disappeared.
+  - `mySearches: ["odd bike"]`: the no-photo listing has a card with a title and no `<img>`; `window.pwned` is undefined and the markup title is visible as text; no `<img>` for the `example.com` photo; the sold one has no card; the pending one has the tag; the shipped one has no card while `hideShipped` is on; one of the two look-alikes has a card.
+  - `mySearches: ["far bike"]` with `priceMax: 1000`, `keywordsExclude: ["parts"]`, `locationBlock: ["salt lake"]`: only the listings passing all three have cards. With `recency: 1`: the 30 h listing has no card, and the request's day list had 2 numbers.
+  - `mySearches: ["dirt bike", "broken bike"]`: dirt bike cards are drawn; the status names the search that failed; the page isn't blank.
+  - `mySearches: []`: the "Add search words" message; `server.searches` unchanged.
+  - Recipe removed from storage: the "needs to see one Facebook search" line and a link per term; nothing sent. `mySearches: ["nothing"]`: the failure line and links.
   - A card click opens a new target whose address ends `/marketplace/item/<id>/` (CDP `Target.getTargets`); the page's own address is unchanged.
-  - With Fresh on, `history.pushState` to `/marketplace/category/dates` + a DOM change: `#mplens-fresh` is not in the document; back to `/marketplace?page=fresh-home`: the same cards, and `server.searches` did not grow.
-  - Pill toggle off (`chrome.storage.sync.set({ enabled: false })`): `#mplens-fresh` gone, Facebook's cards visible; on again: Fresh back.
+  - With My picks on, `history.pushState` to `/marketplace/category/dates` + a DOM change: `#mplens-picks` is not in the document; back to `/marketplace?page=fresh-home`: the same cards, and `server.searches` did not grow.
+  - Pill toggle off (`chrome.storage.sync.set({ enabled: false })`): `#mplens-picks` gone, Facebook's cards visible; on again: My picks back.
 - [ ] **Step 2:** Run it. Expected: fails at "the bar is there".
-- [ ] **Step 3:** Add the fixtures. Implement `MPLENS_CORE` in `content.js` (reusing `evaluate`, `listedAt`, `rememberRejection`, `reasonLabel`, `ageLabel` as they are) and `pauseFeed`; remove Task 2's automatic debug ask and its `test` field.
-- [ ] **Step 4:** Implement `fresh.js` and the CSS.
-- [ ] **Step 5:** Run `test/fresh.test.mjs`, `test/fresh-ask.test.mjs` (drop its automatic-ask assertions; keep the recipe and way ones, driven through the Fresh switch), and the 18 page tests. Expected: all pass.
-- [ ] **Step 6:** Commit "Fresh: merged newest-first feed on the home page".
+- [ ] **Step 3:** Add the fixtures. Implement `MPLENS_CORE` in `content.js` (reusing `evaluate`, `listedAt`, `rememberRejection`, `reasonLabel`, `ageLabel` as they are) and `pauseFeed`; rename the setting; remove Task 2's automatic debug ask, the reach measurements and `fresh.test` (the `fresh` report keeps `recipe` and `way`).
+- [ ] **Step 4:** Implement `picks.js` and the CSS.
+- [ ] **Step 5:** Run `test/picks.test.mjs`, `test/fresh-ask.test.mjs` (its automatic-ask cases rewritten to drive the same paths through the My picks switch: recipe learned, way remembered, nothing sent after leaving, refused recipe forgotten), and the 18 page tests. Expected: all pass.
+- [ ] **Step 6:** Commit "My picks: a fast page from Suggested searches for your words".
 
 ### Task 5: Photo and title checks before a card is drawn
 
 **Files:**
-- Modify: `content.js` (`imageCheck` near line 793, `reprocessIds` near 1048, `MPLENS_CORE.judge`), `fresh.js`, `test/fresh.test.mjs`
-- Create: `test/fresh-engine.test.mjs`
+- Modify: `content.js` (`imageCheck`, `reprocessIds`, `MPLENS_CORE.judge`), `picks.js`, `test/picks.test.mjs`
+- Create: `test/picks-engine.test.mjs`
 
 **Interfaces:**
 - `content.js`: split `imageCheck(anchor, id, d)` into the anchor part and `imageCheckUrl(id, url: string | null | undefined, title): verdict` (everything after the address is known); `imageCheck` calls it with `thumbnailUrl(anchor)`. Behaviour for Facebook's cards unchanged.
 - `judge(l)` after the rules pass: with `settings.imageFilter`, `imageCheckUrl(id, l.photo || undefined, l.title)`; `PENDING` → `{ state: "pending", filterDown: <the filter has a problem or is loading> }`. When the pipeline would show a card only because the filter is down (`imgDownUntil`, verdict state `"error"`), `judge` returns `{ state: "pending", filterDown: true }` instead. A title still to be read (`titlePending`) is `pending`.
 - `reprocessIds(ids)` also calls the `onRecheck` listeners with `ids`; a learned-categories change, a rescore after a dismissal and a settings change call them with `null`.
-- `fresh.js`: `PHOTO_WAIT_MS = 10000`. When the queue's head has been `pending` with `filterDown` for that long, every `filterDown` pending is drawn as shown, and the bar says "The image filter isn't working: these listings weren't checked." A card once drawn is never removed or re-judged by an `onRecheck`; only the queue's undrawn part is.
+- `picks.js`: `PHOTO_WAIT_MS = 10000`. When the queue's head has been `pending` with `filterDown` for that long, every `filterDown` pending is drawn as shown, and the bar says "The image filter isn't working: these listings weren't checked." A card once drawn is never removed or re-judged by an `onRecheck`; only the queue's undrawn part is.
 
-- [ ] **Step 1: Add to `test/fresh.test.mjs`:** with `imageFilter: true` and no model (the mock has no `vendor/` model files: the filter reports a problem): for 8 s after opening Fresh there is no card; by 13 s the cards are there and the bar holds "weren't checked". With `imageFilter: false`: cards within 5 s, no notice.
-- [ ] **Step 2: Write `test/fresh-engine.test.mjs`** (needs `vendor/`, `lab/photos/` from `lab/fetch-photos.py`, and the WebGPU flags or `MPLENS_ENGINE_DEVICE=wasm`, as `test/engine.test.mjs`; start the mock with `photosDir`). Fixture `"photo bike"`: six listings whose photos are `https://scontent.xx.fbcdn.net/photos/<file>` for two dirt bikes, two mountain bikes, a sofa and a cat from `lab/photos/`. With interests mode on: the four bikes have cards, the sofa and the cat don't, and no card was in the grid before its photo answer (record additions against the image answers' times in the debug report). If `lab/photos/` is missing the test prints `SKIP` and exits 0.
+- [ ] **Step 1: Add to `test/picks.test.mjs`:** with `imageFilter: true` and no model (the mock has no model files: the filter reports a problem): for 8 s after opening My picks there is no card; by 15 s the cards are there and the bar holds "weren't checked". With `imageFilter: false`: cards within 5 s, no notice.
+- [ ] **Step 2: Write `test/picks-engine.test.mjs`** (needs `vendor/`, `lab/photos/` from `lab/fetch-photos.py`, and the WebGPU flags or `MPLENS_ENGINE_DEVICE=wasm`, as `test/engine.test.mjs`; start the mock with `photosDir`). Fixture `"photo bike"`: six listings whose photos are `https://scontent.xx.fbcdn.net/photos/<file>` for two dirt bikes, two mountain bikes, a sofa and a cat from `lab/photos/`. With interests mode on: the four bikes have cards, the sofa and the cat don't, and no card was in the grid before its photo answer. If `lab/photos/` is missing the test prints `SKIP` and exits 0.
 - [ ] **Step 3:** Run both. Expected: the new assertions fail (cards appear at once, unchecked).
 - [ ] **Step 4:** Implement.
-- [ ] **Step 5:** Run `fresh`, `fresh-engine` (or note it skipped), `holes`, `pending-holes`, `recency`, `repeats`. Expected: pass.
-- [ ] **Step 6:** Commit "Fresh: a card is drawn once its photo is checked".
+- [ ] **Step 5:** Run `picks`, `picks-engine` (or note it skipped), `holes`, `pending-holes`, `recency`, `repeats`. Expected: pass.
+- [ ] **Step 6:** Commit "My picks: a card is drawn once its photo is checked".
 
 ### Task 6: ×, the hidden list, the pill, "new since", Check again
 
 **Files:**
-- Modify: `content.js` (`dismissFrom` near 1924, `undismiss`, `updateBadge` near 2132, `renderHiddenPanel` / `hiddenRow` near 2184, `MPLENS_CORE`), `fresh.js`, `content.css`, `test/fresh.test.mjs`
+- Modify: `content.js` (`dismissFrom`, `undismiss`, `updateBadge`, `renderHiddenPanel` / `hiddenRow`, `MPLENS_CORE`), `picks.js`, `content.css`, `test/picks.test.mjs`
 
 **Interfaces:**
 - `MPLENS_CORE` additions:
@@ -222,43 +219,46 @@ Inputs the spec implies that are most likely to bite; each has a test in the tas
   - `always(l)`: `setAllowed`, and removes a dismissal.
   - `setHiddenSource(fn | null)`: when set, the hidden panel lists `fn()`'s items (`{ id, title, price, reason, thumb, show() }`) instead of the page's hidden cells; its Show button calls `it.show()`, its Always button `always` then `it.show()`.
   - `setPillCounts({ fresh: number, hidden: number } | null)`: when set, the pill's count reads `<fresh> new · <hidden> hidden` plus the usual suffix (`fresh` omitted when 0: `<hidden> hidden`).
-- `fresh.js`:
+- `picks.js`:
   - × on each card (when `settings.showDismiss`): `dismiss(l)`, the card is removed, the grid closes up (flow layout does it). Undo re-inserts the card at its place by date.
   - Hidden source: `leftOut` in date order. `show()` draws that listing's card at its place by date (before the first drawn card older than it) and takes it out of `leftOut`.
-  - "Last look": storage.local `freshLook = { t, mark }`. On opening Fresh: `mark` = the stored `mark` when `now - t < 600000`, else the stored `t` (none on the first visit ever); then store `{ t: now, mark }`. Cards with `l.t * 1000 > mark` are new. A full-width line `New since <time>` (`9:40 am`; with the date, `Dec 21, 9:40 am`, when not today) sits after the last new card when there is at least one new and one older card. `setPillCounts({ fresh: <new cards drawn>, hidden: leftOut.length })` after every change; `null` when Fresh is off.
+  - "Last look": storage.local `picksLook = { t, mark }`. On opening My picks: `mark` = the stored `mark` when `now - t < 600000`, else the stored `t` (none on the first visit ever); then store `{ t: now, mark }`. Cards with `l.t * 1000 > mark` are new. A full-width line `New since <time>` (`9:40 am`; with the date, `Dec 21, 9:40 am`, when not today) sits after the last new card when there is at least one new and one older card. `setPillCounts({ fresh: <new cards drawn>, hidden: leftOut.length })` after every change; `null` when My picks is off.
   - `Check again`: starts a new run (same `mark`), clears the grid when the new run's first cards are ready, so the page is never blank in between.
 
-- [ ] **Step 1: Add to `test/fresh.test.mjs`:**
+- [ ] **Step 1: Add to `test/picks.test.mjs`:**
   - Click × on the third card: it's gone, the fourth card now has the third's position, the order is still newest first, `chrome.storage.local` `dismissed` has its id. Undo in the toast: it is third again.
-  - The pill reads `… hidden` with the count of left-out listings; opening the hidden panel lists them with reasons (`sold`, `ships to you`, …); Show on one draws its card between its date neighbours; Always then a reload + Fresh: it has a card.
-  - First visit: no "New since" line. Set `freshLook` to `{ t: now - 2 h, mark: now - 2 h }` and reload: the line sits after the last card younger than 2 h, and the pill starts with that count + ` new`. Reload again at once: the line hasn't moved (`mark` kept). Set `t` 11 minutes back and reload: `mark` is now that `t`.
-  - `Check again`: `server.searches` grows by the terms' pages; the grid is never empty while it runs (sample every 100 ms); nothing is sent without the click during a 5 s wait.
-  - With `test/fresh-engine.test.mjs` available: after × on one dirt bike the other bikes stay on screen (no card removed for 5 s).
+  - The pill reads `… hidden` with the count of left-out listings; opening the hidden panel lists them with reasons (`sold`, `ships to you`, …); Show on one draws its card between its date neighbours; Always then a reload + My picks: it has a card.
+  - First visit: no "New since" line. Set `picksLook` to `{ t: now - 2 h, mark: now - 2 h }` and reload: the line sits after the last card younger than 2 h, and the pill starts with that count + ` new`. Reload again at once: the line hasn't moved (`mark` kept). Set `t` 11 minutes back and reload: `mark` is now that `t`.
+  - `Check again`: `server.searches` grows by one request a term; the grid is never empty while it runs (sample every 100 ms); nothing is sent without the click during a 5 s wait.
 - [ ] **Step 2:** Run. Expected: the new assertions fail.
-- [ ] **Step 3:** Implement the `content.js` parts, then `fresh.js`.
-- [ ] **Step 4:** Run `fresh`, `onoff`, `repeats`, `widget-away`, `launcher-drag`. Expected: pass.
-- [ ] **Step 5:** Commit "Fresh: dismiss, hidden list, new since last look, Check again".
+- [ ] **Step 3:** Implement the `content.js` parts, then `picks.js`.
+- [ ] **Step 4:** Run `picks`, `onoff`, `repeats`, `widget-away`, `launcher-drag`. Expected: pass.
+- [ ] **Step 5:** Commit "My picks: dismiss, hidden list, new since last look, Check again".
 
 ### Task 7: Settings, debug report, documents
 
 **Files:**
-- Modify: `popup.html` (a field after the interests block), `popup.js` (`DEFAULTS`, `LINE_FIELDS`), `content.js` (debug report), `fresh.js`, `README.md`, `CLAUDE.md`, `PRIVACY.md`, `test/fresh.test.mjs`, `test/settings-sync.test.mjs`
+- Modify: `popup.html` (a field after the interests block), `popup.js` (`DEFAULTS`, `LINE_FIELDS`), `content.js` (debug report), `picks.js`, `README.md`, `CLAUDE.md`, `PRIVACY.md`, `test/picks.test.mjs`, `test/settings-sync.test.mjs`
 
 **Interfaces:**
-- Popup: `<textarea id="freshSearches" rows="2">` labelled "Fresh searches (one per line)", note: "On Marketplace's home page, Fresh runs these searches newest first and merges them. Your filters and interests apply." `freshSearches` joins `LINE_FIELDS` and `popup.js` `DEFAULTS`.
-- A change to `freshSearches`, or to any `RULE_KEYS` setting or image setting, while Fresh is on starts a new run.
-- Debug report `fresh`: `{ on, way, recipe: null | { ageMinutes }, look: { mark }, searches: [{ term, pages: [{ ms, listings }], kept, stopped }], drawn, leftOut: { <reason>: n }, unchecked: boolean, lastError }`. No tokens, no location values, no request bodies.
-- `PRIVACY.md`: under network requests, a paragraph: on Marketplace's home page, when you open Fresh or click Check again, the extension sends Facebook's own search request from the page, with your Facebook session, for each of your Fresh searches; nothing goes anywhere else; the request's shape (including the search location Facebook used) is kept in this browser only.
-- `README.md`: a "Fresh" section (what it is, that it covers about the last day per search word, how it first learns from one search). `CLAUDE.md`: a Layout paragraph (files, events, storage keys, the padding rule, why cards wait and never move), `fresh-request`, `fresh-merge`, `fresh-ask`, `fresh` (and `fresh-engine`) in the test list, the probes under Measured, and "One-click searches for each interest" removed from Open ideas.
+- Popup: `<textarea id="mySearches" rows="3">` labelled "My searches (one per line)", note: "On Marketplace's home page, My picks runs these searches at once and shows the results together, with your filters and interests. Specific words work: brands, models, \"emoto\"." `mySearches` joins `LINE_FIELDS` and `popup.js` `DEFAULTS`.
+- A change to `mySearches`, or to any `RULE_KEYS` setting or image setting, while My picks is on starts a new run.
+- Debug report `picks`: `{ on, way, recipe: null | { ageMinutes }, look: { mark }, searches: [{ term, ms, listings, state, error, hasNext }], drawn, leftOut: { <reason>: n }, unchecked: boolean, lastError }`. No tokens, no location values, no request bodies. (`hasNext`: whether Facebook said a second "Suggested" page exists; see the spec's "to find out".)
+- `PRIVACY.md`: under network requests, a paragraph: on Marketplace's home page, when you open My picks or click Check again, the extension sends Facebook's own search request from the page, with your Facebook session, for each of your searches; nothing goes anywhere else; the request's shape (including the search location Facebook used) is kept in this browser only.
+- `README.md`: a "My picks" section (what it is, about 15 listings a search word, how it first learns from one search of yours). `CLAUDE.md`: a Layout paragraph (files, events, storage keys, why cards wait and never move), the Dec 22 measurements, `fresh-request`, `picks-pool`, `fresh-ask`, `picks` (and `picks-engine`) in the test list, and "One-click searches for each interest" in Open ideas replaced by "Fresh: newest-first searches as a second tab (spec: 2026-12-22-fresh-feed-design.md)".
 
-- [ ] **Step 1: Add assertions:** `test/fresh.test.mjs`: changing `freshSearches` in storage while Fresh is on sends the new term's search and redraws; setting it to `[]` while on shows the "Add search words" message and sends nothing; the debug report's `fresh.searches` has a `stopped` reason per term and its JSON has no `TESTTOKEN` and no `filter_location`. `test/settings-sync.test.mjs`: `freshSearches` typed in one settings copy appears in the other.
+- [ ] **Step 1: Add assertions:** `test/picks.test.mjs`: changing `mySearches` in storage while My picks is on sends the new term's search and redraws; setting it to `[]` while on shows the "Add search words" message and sends nothing; the debug report's `picks.searches` has a `state` per term and its JSON has no `TESTTOKEN`, no `LSDTOKEN` and no `filter_location`. `test/settings-sync.test.mjs`: `mySearches` typed in one settings copy appears in the other.
 - [ ] **Step 2:** Run. Expected: fail.
 - [ ] **Step 3:** Implement and write the documents.
-- [ ] **Step 4:** Run `fresh`, `fresh-ask`, `settings-sync`, `settings-scroll`. Expected: pass.
-- [ ] **Step 5:** Commit "Fresh: searches setting, debug report, documents".
+- [ ] **Step 4:** Run `picks`, `fresh-ask`, `settings-sync`, `settings-scroll`. Expected: pass.
+- [ ] **Step 5:** Commit "My picks: searches setting, debug report, documents".
 
 ### Task 8: Whole-branch check and install
 
-- [ ] **Step 1:** Run `fresh-request`, `fresh-merge`, `fresh-ask`, `fresh` and the 18 page tests; run `fresh-engine`, `engine-start` if `vendor/` and `lab/photos/` are present. Expected: every one exits 0. Paste the summary lines into the report to the owner.
-- [ ] **Step 2:** Ask the owner (AskUserQuestion) whether to install. On yes: `git -C ~/workspace/marketplace-lens merge --ff-only feature/fresh-feed`; tell them to click ↻ on the extension, reload Marketplace, click Fresh, and send a debug report after using it (and `feed.cycles` shows whether Facebook's grid stopped loading while Fresh was on).
+- [ ] **Step 1:** Run `fresh-request`, `picks-pool`, `fresh-ask`, `picks` and the 18 page tests; run `picks-engine`, `engine-start` if `vendor/` and `lab/photos/` are present. Expected: every one exits 0. Paste the summary lines into the report to the owner.
+- [ ] **Step 2:** Ask the owner (AskUserQuestion) whether to install. On yes: `git -C ~/workspace/marketplace-lens merge --ff-only feature/fresh-feed`; tell them to click ↻ on the extension, reload Marketplace, click My picks, and send a debug report after using it (`picks.searches` shows what each search gave; `feed.cycles` whether Facebook's grid stopped loading).
 - [ ] **Step 3:** No version bump, push or release here: those happen when the owner asks for a release.
+
+## Phase 3: Fresh (later, its own plan)
+
+Newest-first searches merged by date, as the spec's Design describes, as a third tab on the same grid: a merge module (stop at Facebook's padding: a listing 3600 s or more newer than the one before it; draw only what no slower search can precede), broad words only, price bands to reach past the ~100-result cap. Planned when My picks works.

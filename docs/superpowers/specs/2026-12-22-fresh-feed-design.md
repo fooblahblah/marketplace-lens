@@ -19,6 +19,9 @@ listing date.
   as their photos are checked (4 ms a photo on the owner's RTX 4090, ~45 ms
   on an Intel Arc laptop: a second or two more there).
 - Goal: coming back later, it marks what's new since the last look.
+- (Dec 22 2026: built first is **My picks**, the same grid fed by
+  "Suggested" searches; Fresh, which the goals here describe, follows. See
+  "My picks" below.)
 - Non-goal: browsing a whole week or month. A newest-first search gives
   about 100 real results (roughly the last day for a broad word); older days
   can't be pieced together (measured below). Today's picks stays one click
@@ -173,6 +176,65 @@ feed's first "load more" comes ~5 s in), so Facebook's grid is hidden only
 after that. How long a recipe lasts (a later session, a Facebook deploy) is
 unknown and can't be probed in a day: a failing recipe is forgotten and
 learned again (see "When asking fails").
+
+## Measured by the test build (Dec 22 2026, the owner's debug report)
+- **Asking from the home page works.** "dirt bike", newest first: 24
+  listings in 0.85 s, 22/23 in order, with the session's parameters copied
+  from one of Facebook's own requests on the page (way B). B answered
+  first, so A2, A and C are untested. Requests took 0.5-3.3 s each.
+- **"Suggested" gives 15 listings a search, all on topic.** "dirt bike":
+  15 dirt bikes, 6.8 h to 8.9 days old (an 8-number day list), $750 to
+  $10,000, in no order of age. The second page came back empty, as in the
+  earlier probe, though Facebook's own search page loaded 12 pages of 24 in
+  the same report: why is unknown (the reader takes the last `page_info` in
+  an answer; the feed's own may be another).
+- **A narrow word doesn't narrow a newest-first search.** "ktm": 72
+  listings in 3 pages covering 16.4 h, among them "1979 Honda 1990",
+  "E Ride Pro", "q50 front fender liners": sorted by date, Facebook treats
+  the word as a loose category.
+- **A price band reaches further back.** "dirt bike" at $4,000 and up
+  (bounds are in cents: lowest price returned $4,000): 72 listings in 3
+  pages, 71/71 in order, back to 25.8 h without reaching the padding, on
+  topic ("2026 Yamaha YZ450F", "2025 Stark Varg EX"). The unbanded search
+  ended at 17 h, so the cap is a count (about 100 a search), not a time:
+  each band gets its own.
+
+## My picks: the page built first (the owner's choice, Dec 22 2026)
+After the measurements the owner asked for "a much faster today's picks
+type page that loads fast by doing multiple searches in parallel for 'dirt
+bike', 'mountain bike', 'emoto', etc."; sorting by date isn't required
+("that's fine with me"), and it is separate from Fresh. Chosen: **My picks
+first, Fresh afterwards as another tab on the same grid.**
+
+- **What:** the home page's switch reads `My picks | Today's picks` (Fresh
+  joins it later). My picks runs one "Suggested" search per search word,
+  all at once, and shows the pooled results: about 15 on-topic listings a
+  word, up to about nine days old, in a second or two. One request per
+  word each time it is opened or "Check again" is clicked.
+- **Order (my call):** one card per listing, newest first. The whole set
+  is small and arrives together, so date order costs only waiting for the
+  slowest search (a search not answered within 4 s goes after what is
+  drawn; drawn cards never move).
+- **Search words (my call):** one setting, "My searches", one per line,
+  default `dirt bike` and `mountain bike`. Specific words (brands, models,
+  "emoto") work here, unlike in newest-first searches.
+- **Everything else is the Design below, unchanged:** every rule applies
+  before a card is drawn; a card waits for its photo check; once drawn it
+  stays until ×, and × closes up the grid; left-out listings are in the
+  hidden list and the pill; "new since" the last look; "Check again";
+  what happens when asking fails; the card; a click opens a new tab; the
+  debug report (section `picks`). What doesn't apply: Facebook's padding,
+  reading several pages, and drawing only what no slower search can
+  precede (there is one page a word, in no order).
+- **Asking:** way B, so My picks needs one request of Facebook's on the
+  page first (the home page makes several as it loads): Facebook's grid is
+  hidden once the first answer is in.
+- **To find out while building:** whether "Suggested" can be read past 15
+  (the debug report says how many pages each search gave); whether a price
+  band gives a "Suggested" search another 15.
+- **Fresh, later:** the Design below as written (newest-first searches,
+  merged, about the last day), now with price bands as a way further back,
+  and with broad words only. It gets its own plan when My picks works.
 
 ## Approaches considered
 - **A. A merged feed drawn by the extension** (chosen by the owner). The
