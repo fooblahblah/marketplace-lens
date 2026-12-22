@@ -45,7 +45,7 @@ const far = [
   mk(7105, "Old and cheap", 30 * 3600, { price: 50 })
 ];
 // test/picks-engine.test.mjs: real photos from lab/photos (served by the mock photo host)
-const photoBike = ["dirt_bike_01", "dirt_bike_02", "mountain_bike_01", "mountain_bike_02", "sofa_01", "cat_01"]
+const photoBike = ["dirtbike-00", "dirtbike-01", "mtb-00", "mtb-01", "sofa-00", "dog-00"]
   .map((f, i) => mk(7201 + i, "Thing " + (i + 1), 1000 + i * 1000, { photo: PHOTO(f) }));
 export const FIXTURES = { "dirt bike": dirt, "mountain bike": mountain, "ktm": ktm, "dirt bike $": dirtDear,
                           "emoto": emoto, "slow bike": slow, "odd bike": odd, "far bike": far, "photo bike": photoBike, "nothing": [] };

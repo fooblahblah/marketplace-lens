@@ -121,6 +121,7 @@
     if (learnedReady) return;
     learnedReady = true;
     fullPass();                                // score the cards that waited
+    tell(recheckFns, null);
   }
   // the model in this browser takes a second or two to load: start it now,
   // while Facebook is still building the feed
@@ -879,16 +880,21 @@
   }
 
   function imageCheck(anchor, id, d) {
+    return imageCheckUrl(id, () => thumbnailUrl(anchor), d.title);
+  }
+  // photo(): the photo's address; null: not set yet; undefined: no picture
+  // at all. (Asked only when needed: for a card it is a DOM lookup.)
+  function imageCheckUrl(id, photo, title) {
     if (!settings.imageFilter || !id) return SHOW;
     if (Date.now() < imgDownUntil) {
       // the filter isn't working: show the card now, check it again once it is
-      if (!imgVerdicts.has(id)) imgVerdicts.set(id, { state: "error", url: thumbnailUrl(anchor), title: d.title });
+      if (!imgVerdicts.has(id)) imgVerdicts.set(id, { state: "error", url: photo(), title });
       return SHOW;
     }
     if (settings.imageLearn && !learnedReady) return PENDING;   // see fetchLearned
     const v = imgVerdicts.get(id);
     if (v && (v.state === "pending" || v.state === "waiting")) {
-      if (v.state === "waiting" && thumbnailUrl(anchor)) imgVerdicts.delete(id);   // src arrived
+      if (v.state === "waiting" && photo()) imgVerdicts.delete(id);   // src arrived
       else return PENDING;
     }
     if (v && v.state === "error") return SHOW;
@@ -896,7 +902,7 @@
       if (v.stale) { v.stale = false; queueImage(id, v.url, v.title); }
       return imageVerdict(v.res, v.title);
     }
-    const url = thumbnailUrl(anchor);
+    const url = photo();
     if (url === undefined) return SHOW;
     if (url === null) {
       // thumbnail not set yet: the src change re-checks the card; if it never
@@ -909,7 +915,7 @@
       return PENDING;
     }
     imgVerdicts.set(id, { state: "pending" });
-    queueImage(id, url, d.title);
+    queueImage(id, url, title);
     return PENDING;
   }
 
@@ -1139,6 +1145,7 @@
       anchors.push(...document.querySelectorAll(`a[href*="/marketplace/item/${id}"]`));
     }
     if (anchors.length) processAnchors(anchors);
+    tell(recheckFns, ids);
   }
 
   // A new dismissal changes "similar to a dismissed listing": rescore what's
@@ -1146,6 +1153,7 @@
   function rescoreImages() {
     for (const v of imgVerdicts.values()) if (v.state === "done") v.stale = true;
     fullPass();
+    tell(recheckFns, null);
   }
 
   function sendExample(type, payload) {
@@ -2677,9 +2685,13 @@
   }
   // A listing from a search's answer (fresh-request.js readAnswer), judged
   // by the same rules as Facebook's cards, from data instead of a card.
-  // -> { state: "show" | "hide" | "pending", reason }. Rejections remembered
-  // from Facebook's own feed aren't consulted: the rules run again, which
-  // costs nothing here and gives the hidden list the real reason.
+  // -> { state: "show" | "hide" | "pending", reason, wait }. Rejections
+  // remembered from Facebook's own feed aren't consulted: the rules run
+  // again, which costs nothing here and gives the hidden list the real
+  // reason. A card of Facebook's is shown while the image filter is down or
+  // its title hasn't been read, and hidden later if need be; a listing here
+  // is drawn once and stays, so those are "pending" with wait "down" /
+  // "title": the caller decides how long to wait before showing it anyway.
   function judgeListing(l) {
     const id = l.id;
     if (allowed[id]) return { state: "show" };
@@ -2695,8 +2707,24 @@
     // (or the listing has none), so nothing waits for one
     const r = evaluateRules(d, id);
     if (r.hide) { if (r.cacheable) rememberRejection(id); return { state: "hide", reason: r.reason }; }
+    // the photo is checked while a place is still being looked up
+    const img = settings.imageFilter ? imageCheckUrl(id, () => (fbPhoto(l.photo) ? l.photo : undefined), l.title || "") : SHOW;
+    if (img.hide) return { state: "hide", reason: img.reason };
     if (r.pending) return { state: "pending" };
+    if (img.pending) return { state: "pending", wait: imgProblem ? "down" : undefined };
+    if (settings.imageFilter) {
+      const v = imgVerdicts.get(id);
+      if (v && v.state === "error") return { state: "pending", wait: "down" };
+      if (v && v.state === "done" && v.res.titlePending) return { state: "pending", wait: "title" };
+    }
     return { state: "show" };
+  }
+  // only Facebook's photo host: the extension may load nothing else
+  function fbPhoto(url) {
+    try {
+      const u = new URL(url);
+      return u.protocol === "https:" && u.hostname.endsWith(".fbcdn.net");
+    } catch (e) { return false; }
   }
   globalThis.MPLENS_CORE = {
     settings: () => settings,
@@ -2707,7 +2735,7 @@
     onFeed: (fn) => { feedFns.push(fn); },
     isHome: () => ready && !!settings.enabled && onHome(),
     ask: askFresh, hasRecipe: () => !!freshRecipe, way: () => freshWay, refused: freshRefused,
-    judge: judgeListing,
+    judge: judgeListing, fbPhoto,
     // fn(ids | null): what judge would say for these listings (null: any) may have changed
     onRecheck: (fn) => { recheckFns.push(fn); },
     reasonLabel, ageLabel, drawAge: renderAge,

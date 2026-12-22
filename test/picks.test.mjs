@@ -218,6 +218,24 @@ try {
   check(server.searches.length === before + 1 && (await local("freshRecipe")) !== null, "asked once; the recipe is kept");
   await close(page);
 
+  // --- the image filter on: a card is drawn only once its photo has been
+  //     checked; if the filter isn't working (here: no model), the listings
+  //     are shown unchecked after ten seconds, and the page says so ---
+  await store("sync", { mySearches: ["dirt bike"], imageFilter: true });
+  page = await b.open(HOME);
+  await sleep(8000);
+  check((await ids(page)).length === 0 && (await b.ev(`document.querySelectorAll("#mplens-picks .mplens-pick-wait").length`, page.sessionId)) > 0,
+        `image filter on, not answering: no card for the first 8 s, placeholders instead (${(await ids(page)).length} cards)`);
+  await sleep(7000);
+  const unchecked = await text(page, "#mplens-picks .mplens-picks-status");
+  check((await ids(page)).length === 15 && /weren't checked/.test(unchecked || ""), `then the listings are shown, and the page says they weren't checked (${(await ids(page)).length}; ${unchecked})`);
+  await close(page);
+  await store("sync", { imageFilter: false });
+  page = await b.open(HOME);
+  await sleep(4000);
+  check((await ids(page)).length === 15 && !/weren't checked/.test((await text(page, "#mplens-picks .mplens-picks-status")) || ""), "image filter off: the cards at once, no notice");
+  await close(page);
+
   // --- no search words ---
   await store("sync", { mySearches: [] });
   before = server.searches.length;

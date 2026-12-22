@@ -30,6 +30,11 @@
   const root = document.documentElement;
   const CARD_W = 242;                // a card's least width when Facebook's can't be measured
   const POOL_WAIT_MS = 4000;         // a search not answered by then goes after what is drawn
+  // A card is drawn once its photo has been checked. If the image filter
+  // isn't working (or a title can't be read yet), a listing waits this long
+  // and is then drawn anyway, with a line saying so: an empty page would be
+  // worse, and a drawn card is never taken away again.
+  const PHOTO_WAIT_MS = 10000;
 
   let on = false;                    // My picks selected (chrome.storage.local "picksOn")
   let loaded = false;
@@ -81,19 +86,13 @@
   });
 
   /* ---------- a listing's card ---------- */
-  function photoOk(url) {
-    try {
-      const u = new URL(url);
-      return u.protocol === "https:" && u.hostname.endsWith(".fbcdn.net");
-    } catch (e) { return false; }
-  }
   function makeCard(l) {
     const c = mk("div", "mplens-pick");
     c.setAttribute("role", "link");
     c.tabIndex = 0;
     c.dataset.id = l.id;
     const photo = mk("div", "mplens-pick-photo");
-    if (l.photo && photoOk(l.photo)) {
+    if (l.photo && core.fbPhoto(l.photo)) {
       const img = mk("img");
       img.loading = "lazy";
       img.alt = "";
@@ -128,7 +127,8 @@
   function start() {
     const terms = searchWords();
     const r = run = { id: ++runSeq, terms, pool: null, queue: [], next: 0, cards: 0, leftOut: [], repeats: new Set(),
-                      ready: false, done: false, at: Date.now(), answers: [], problem: null };
+                      ready: false, done: false, at: Date.now(), answers: [], problem: null,
+                      waitSince: 0, unchecked: 0 };
     gridEl.replaceChildren();
     if (!terms.length) { r.problem = "no-words"; r.ready = r.done = true; return; }
     if (!core.hasRecipe()) { r.problem = "no-recipe"; r.ready = r.done = true; return; }
@@ -187,7 +187,14 @@
     while (r.next < r.queue.length) {
       const l = r.queue[r.next];
       let j = core.judge(l);
-      if (j.state === "pending") break;
+      if (j.state === "pending") {
+        if (!j.wait) { r.waitSince = 0; break; }
+        // the image filter is down, or the title can't be read yet
+        if (!r.waitSince) { r.waitSince = Date.now(); setTimeout(() => step(r), PHOTO_WAIT_MS + 50); }
+        if (Date.now() - r.waitSince < PHOTO_WAIT_MS) break;
+        if (j.wait === "down") r.unchecked++;
+        j = { state: "show" };
+      } else r.waitSince = 0;
       const key = repeatKey(l);
       // a seller's repost under another ID: the first one drawn stays
       if (j.state === "show" && s.hideRepeats && key && r.repeats.has(key)) j = { state: "hide", reason: "repeat" };
@@ -225,6 +232,7 @@
       const out = st.filter((s) => s.state === "waiting").map((s) => `"${s.term}"`);
       status += out.length ? ` · still asking ${out.join(", ")}` : ` · checked ${clock(r.at)}`;
       if (failed.length) status += ` · ${failed.join(", ")} didn't answer`;
+      if (r.unchecked) status = `The image filter isn't working: ${r.unchecked === r.cards ? "these" : r.unchecked} listings weren't checked · ` + status;
     }
     statusEl.textContent = status;
     statusEl.title = status;
