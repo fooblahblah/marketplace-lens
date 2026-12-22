@@ -29,6 +29,7 @@ const DEFAULTS = {
   imageLearn: true,
   imageLearnedOff: [],
   imageInterestsOn: false,
+  interestJudge: "both",
   imageInterests: [
     "a photo of a dirt bike or motorcycle",
     "a photo of a mountain bike or e-bike",
@@ -55,7 +56,7 @@ const BOOL_FIELDS = [
 ];
 const NUM_FIELDS = ["priceMin", "priceMax", "radiusMiles", "imageThreshold", "imageSimilarity"];
 const SELECT_FIELDS = ["recency"];          // numeric values
-const CHOICE_FIELDS = ["hideStyle"];        // string values
+const CHOICE_FIELDS = ["hideStyle", "interestJudge"];        // string values
 // one prompt per line, case and commas kept (unlike the keyword lists)
 const LINE_FIELDS = ["imagePrompts", "imageInterests"];
 // the image descriptions shipped before categories existed (now the "posing" preset)

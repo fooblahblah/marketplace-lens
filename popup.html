@@ -166,6 +166,14 @@
           <label class="check strong"><input type="checkbox" id="imageInterestsOn" /><span>Show only listings matching my interests</span></label>
           <textarea id="imageInterests" rows="4" placeholder="a photo of a dirt bike or motorcycle"></textarea>
           <p class="note">One per line. With this on, a listing must also look like one of these; anything else is hidden as "not one of your interests". Not on search results: there you get Facebook's results, in the sort you pick (your other filters still apply).</p>
+          <label class="field">
+            <span>Judge interests by</span>
+            <select id="interestJudge">
+              <option value="both">photo and title (recommended)</option>
+              <option value="photo">photo only</option>
+              <option value="title">title only (fastest; no photo categories)</option>
+            </select>
+          </label>
         </div>
         <div class="field">
           <label class="check"><input type="checkbox" id="imageLearn" /><span>Also hide what I keep dismissing <em>(learned)</em></span></label>
@@ -187,8 +195,8 @@
         </div>
         <div class="row engine-row">
           <p class="note" id="browserNote">Runs a small image model on this computer's graphics chip; photos never leave it.
-            The first time, it downloads the model (372&nbsp;MB, once). Descriptions you type yourself need one more
-            download (283&nbsp;MB) the first time.</p>
+            The first time, it downloads the model (372&nbsp;MB, once). "Show only listings matching my interests"
+            and descriptions you type also read listing titles and text, with one more download (1.1&nbsp;GB, once).</p>
           <button id="imageTest" class="solid">Test</button>
         </div>
         <p class="center-status" id="imageStatus"></p>

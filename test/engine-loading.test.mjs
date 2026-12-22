@@ -24,7 +24,11 @@ const b = await launch({ extension: dir, args: [...server.chromeArgs, ...ARGS] }
 try {
   const pop = await b.open(`chrome-extension://${b.extId}/popup.html`);
   await sleep(600);
-  await b.ev(`chrome.storage.sync.set({ imageFilter: false, imageCategories: ["posing", "animals"], imageInterestsOn: true })
+  await b.ev(`chrome.storage.sync.set({ imageFilter: false, imageCategories: ["posing", "animals"], imageInterestsOn: true, interestJudge: "photo",
+    // its own interests (the built-in ones it was written against), not the defaults
+    imageInterests: ["a photo of a dirt bike or motorcycle", "a photo of a mountain bike or e-bike",
+                     "a photo of bicycle or motorcycle parts", "a photo of a pickup truck or off-road vehicle",
+                     "a photo of riding gear or a helmet"] })
     .then(() => chrome.storage.local.set({ engineDevice: ${JSON.stringify(process.env.MPLENS_ENGINE_DEVICE || "")} }))`, pop.sessionId);
   const page = await b.open(server.url("engine-cards"));
   await sleep(3000);

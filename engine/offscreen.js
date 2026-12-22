@@ -21,9 +21,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     sendResponse(r);
   };
   const fail = (e) => done({ error: String((e && e.message) || e), code: (e && e.code) || "error", restart: !!(e && e.restart) });
-  engine.then(({ operations }) => {
+  engine.then((engineModule) => {
+    const { operations } = engineModule;
     const op = operations[msg.op];
     if (!op) return fail(new Error("unknown operation " + msg.op));
+    engineModule.setTextModel(msg.text || "", msg.device || "");
     return op(msg.body || {}, msg.device || "").then((r) => done(msg.op === "health" ? { ...r, trace } : r), fail);
   }, (e) => fail(new Error("the image model's page couldn't load its code: " + ((e && e.message) || e))));
   return true;

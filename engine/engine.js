@@ -8,8 +8,9 @@
 //    scored exactly as the service scores them;
 //  - the so400m embeddings of the built-in descriptions, the everyday
 //    subjects and the learnable subjects ship precomputed (model/texts.bin);
-//    descriptions you type are read by SigLIP 2 base's text half (int8,
-//    ~283 MB, downloaded the first time one is needed) and mapped likewise.
+//    descriptions you type and listing titles are read by SigLIP 2 base's
+//    text half (fp32 on WebGPU, 1.1 GB, downloaded the first time one is
+//    needed; int8 on the CPU when the engine runs there) and mapped likewise.
 //
 // model/ is built by scripts/export-browser-model.sh from public data only.
 // Measured against the service (1,384 Marketplace photos): interests agree
@@ -237,12 +238,27 @@ async function waitForVision(forced) {
 }
 const modelSize = () => "372 MB";
 
+// Which text model: the fp32 one on WebGPU (1.1 GB, downloaded once; ~11 ms
+// a title on an Intel Arc laptop) or the int8 one on the CPU (283 MB, ~150-
+// 200 ms a title: ONNX Runtime's WebGPU backend lacks most 8-bit operations).
+// fp32 is also far more accurate on listing titles: on 140 labelled titles
+// (lab/titles.json, Dec 22 2026) it knew "Husqvarna tc250" (0.95 vs 0.04),
+// "Sherco se250" (0.98 vs 0.37), "Other mb200" (0.87 vs 0.002). int8 is used
+// when the engine runs on the CPU (tests: engineDevice "wasm") or with
+// storage.local engineText "int8". Takes effect when the model first loads.
+let textChoice = "gpu";
+export function setTextModel(c, device) {
+  const want = c === "int8" || device === "wasm" ? "int8" : "gpu";
+  if (!text && !textLoading) textChoice = want;
+}
+const TEXT_MB = () => (textChoice === "gpu" ? "1.1 GB" : "283 MB");
 function loadText() {
   if (text) return Promise.resolve(text);
   textLoading ??= (async () => {
     const tokenizer = await AutoTokenizer.from_pretrained(meta.imageModel);
     const model = await SiglipTextModel.from_pretrained(meta.imageModel,
-      { device: "wasm", dtype: "int8", progress_callback: onProgress("text") });
+      textChoice === "gpu" ? { device: "webgpu", dtype: "fp32", progress_callback: onProgress("text") }
+                           : { device: "wasm", dtype: "int8", progress_callback: onProgress("text") });
     text = { tokenizer, model };
     return text;
   })().catch((e) => {
@@ -455,7 +471,7 @@ async function embedTexts(list) {
       let timer;
       const late = new Promise((_, reject) => {
         timer = setTimeout(() => reject(new EngineError("loading",
-          `the text model for your own descriptions is still loading (${percent("text")}% of a 283 MB download, only the first time)`)),
+          `the text model is still loading (${percent("text")}% of a ${TEXT_MB()} download, only the first time)`)),
           LOAD_WAIT_MS);
       });
       try { await Promise.race([loadText(), late]); } finally { clearTimeout(timer); }
@@ -464,7 +480,7 @@ async function embedTexts(list) {
     // SigLIP was trained on lowercased text padded to 64 tokens
     const { input_ids } = text.tokenizer(strings.map((s) => s.toLowerCase()),
       { padding: "max_length", max_length: 64, truncation: true });
-    const { pooler_output } = await text.model({ input_ids });
+    const { pooler_output } = await runText(input_ids);
     const dim = pooler_output.dims[1];
     const fresh = strings.map((s, k) => [s, adapt(T, Tb, normalize(pooler_output.data.subarray(k * dim, (k + 1) * dim)))]);
     for (const [s, v] of fresh) textCache.set(s, v);
@@ -506,11 +522,72 @@ function blockExamples() {
   return out;
 }
 
+/* ---------- listing titles ----------
+ * A title is read by the same small text model as typed descriptions and
+ * scored like a photo: the share of its match that goes to your interests
+ * rather than to everyday subjects. Titles are kept in memory only (a
+ * bounded cache: every listing has one), never in the database. */
+const titleCache = new Map();
+const TITLE_CACHE_MAX = 5000;
+// the text model on the GPU takes its turn with the photo model
+function runText(input_ids) {
+  return textChoice === "gpu" ? onGpu(() => text.model({ input_ids })) : text.model({ input_ids });
+}
+// wait (up to LOAD_WAIT_MS) for the text model, then say "loading"
+async function textReady() {
+  if (text) return;
+  loadText().catch(() => {});
+  let timer;
+  const late = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new EngineError("loading",
+      `the text model is still loading (${percent("text")}% of a ${TEXT_MB()} download, only the first time)`)), LOAD_WAIT_MS);
+  });
+  try { await Promise.race([loadText(), late]); } finally { clearTimeout(timer); }
+}
+async function embedTitles(list) {
+  const out = new Array(list.length), missing = [];
+  list.forEach((s, i) => { const v = titleCache.get(s); if (v) out[i] = v; else missing.push(i); });
+  if (missing.length) {
+    await textReady();
+    const strings = [...new Set(missing.map((i) => list[i]))];
+    const { input_ids } = text.tokenizer(strings.map((s) => s.toLowerCase()),
+      { padding: "max_length", max_length: 64, truncation: true });
+    const { pooler_output } = await runText(input_ids);
+    const dim = pooler_output.dims[1];
+    strings.forEach((s, k) => titleCache.set(s, adapt(T, Tb, normalize(pooler_output.data.subarray(k * dim, (k + 1) * dim)))));
+    while (titleCache.size > TITLE_CACHE_MAX) titleCache.delete(titleCache.keys().next().value);
+    for (const i of missing) out[i] = titleCache.get(list[i]);
+  }
+  return out;
+}
+async function titles({ titles = [], interests = [], prefix = "" }) {
+  const t0 = performance.now();
+  await loadShipped();
+  await openStore();                      // typed interests are kept there
+  const want = await embedTexts(interests);
+  const neutralV = await embedTexts(meta.neutral);
+  const keep = meta.neutral.map((n, j) => j).filter((j) => Math.max(...want.map((w) => dot(neutralV[j], w))) < meta.interestOverlap);
+  const wantNeutral = keep.map((j) => neutralV[j]);
+  const t1 = performance.now();
+  const tv = await embedTitles(titles.map((t) => prefix + t));
+  const textMs = performance.now() - t1;
+  const results = titles.map((t, k) => {
+    const v = tv[k];
+    const [share, i] = blockShare(want, wantNeutral, v);
+    let bn = -1, bs = -2;
+    keep.forEach((j, m) => { const d = dot(wantNeutral[m], v); if (d > bs) { bs = d; bn = j; } });
+    return { title: t, share: round4(share), interest: i, interestDot: round4(dot(want[i], v)),
+             subject: meta.neutral[bn], subjectDot: round4(bs) };
+  });
+  return { results, ms: Math.round(performance.now() - t0), textMs: Math.round(textMs) };
+}
+
 /* ---------- the service's operations ---------- */
-async function score({ items, prompts = [], interests = [], neutral = null, from = null, like = [] }, forced) {
+async function score({ items, prompts = [], interests = [], neutral = null, from = null, like = [], threshold = null, judge = "both" }, forced) {
   const t0 = performance.now();
   await loadShipped();
   await openStore();
+  if (judge === "title" && interests.length) return scoreTitlesOnly(items, interests, t0);
   const vecs = await ensure(items, forced, notePage(from));
   const textVecs = prompts.length ? await embedTexts(prompts) : null;
   const neutralV = await neutralsFor(textVecs, neutral, meta.neutralOverlap);
@@ -543,7 +620,42 @@ async function score({ items, prompts = [], interests = [], neutral = null, from
     if (likeV.length) r.likeness = round4(Math.max(...likeV.map((s) => dot(s, v))));
     return r;
   });
+  // "photo and title": each listing's title is read too (~11 ms on the GPU),
+  // a second opinion both ways (the content script decides). The text model
+  // (downloaded once) isn't waited for: until it's loaded the photo decides
+  // alone, the result says titlePending, and the content script asks again.
+  // On the CPU (int8, ~200 ms a title) only titles of photos that passed are
+  // read, for the veto.
+  if (want && judge !== "photo") {
+    const titled = results.filter((r) => !r.error && (textChoice === "gpu" || (threshold != null && r.interestShare >= threshold)))
+      .map((r) => [r, (items.find((it) => it.id === r.id) || {}).title || ""]).filter(([, t]) => t.trim());
+    if (titled.length) {
+      if (!text) {
+        loadText().catch(() => {});
+        for (const [r] of titled) r.titlePending = true;
+      } else {
+        const tv = await embedTitles(titled.map(([, t]) => t));
+        titled.forEach(([r], k) => { r.titleShare = round4(blockShare(want, wantNeutral, tv[k])[0]); });
+      }
+    }
+  }
   return { results, ms: Math.round(performance.now() - t0), examples: ex.length };
+}
+
+// "title only": interests judged from titles alone. No photo is downloaded
+// or looked at, so the photo categories and "like a dismissed one" don't
+// apply. Waits for the text model like the photo model on first use.
+async function scoreTitlesOnly(items, interests, t0) {
+  const want = await embedTexts(interests);
+  const wantNeutral = await neutralsFor(want, null, meta.interestOverlap);
+  const titled = items.filter((it) => (it.title || "").trim());
+  const tv = titled.length ? await embedTitles(titled.map((it) => it.title)) : [];
+  const byId = new Map(titled.map((it, k) => [it.id, tv[k]]));
+  const results = items.map((it) => {
+    const v = byId.get(it.id);
+    return v ? { id: it.id, titleShare: round4(blockShare(want, wantNeutral, v)[0]), titleOnly: true } : { id: it.id, titleOnly: true };
+  });
+  return { results, ms: Math.round(performance.now() - t0), examples: 0 };
 }
 
 async function addExamples({ items, label = "block", from = null }, forced) {
@@ -654,4 +766,4 @@ async function health({ load = false } = {}, forced) {
   };
 }
 
-export const operations = { score, addExamples, removeExamples, learned, health };
+export const operations = { score, addExamples, removeExamples, learned, health, titles };

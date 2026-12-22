@@ -50,6 +50,7 @@
     imageLearnedOff: [],   // learned categories you switched off (keys)
     // "show only" mode: a listing's photo must also match one of these
     imageInterestsOn: false,
+    interestJudge: "both",  // interests judged by "both" (photo and title), "photo" or "title"
     imageInterests: [
       "a photo of a dirt bike or motorcycle",
       "a photo of a mountain bike or e-bike",
@@ -376,7 +377,7 @@
       }
       if (changes.imagePrompts || changes.imageCategories || changes.imageFilter ||
           changes.imageLearn || changes.imageLearnedOff ||
-          changes.imageInterestsOn || changes.imageInterests) { imgVerdicts.clear(); ruleGen++; }
+          changes.imageInterestsOn || changes.imageInterests || changes.interestJudge) { imgVerdicts.clear(); ruleGen++; }
       if (changes.imageInterestsOn || changes.imageInterests) fetchLearned();
       if (changes.imageInterestsOn || changes.imageFilter) ruleKeyHere = imageRuleKey();
       if (changes.imageFilter) { setImgProblem(null); imgDownUntil = 0; fetchLearned(); }
@@ -782,11 +783,44 @@
     if (res.similarity != null && res.similarity >= settings.imageSimilarity) {
       return { hide: true, reason: "image-similar" };
     }
-    // "show only" mode: hide anything whose photo isn't one of your interests
-    if (interestsApply() && res.interestShare != null && res.interestShare < settings.imageThreshold) {
-      return { hide: true, reason: "not-interest" };
+    if (interestsApply()) {
+      const t = res.titleShare;
+      // "title only": the title decides, at the same "Match at least"
+      if (res.titleOnly) {
+        if (t == null) return SHOW;                         // no title to read
+        return t >= settings.imageThreshold ? SHOW : { hide: true, reason: "not-interest-title" };
+      }
+      // "photo and title": a title that's clearly an interest shows it
+      // whatever the photo; one that's clearly something else hides it (a
+      // Toyota 4Runner listed with a photo of a bracket that looks like bike
+      // parts); in between, the photo decides
+      if (t != null && t >= TITLE_SHOW) return SHOW;
+      if (t != null && t < TITLE_VETO) return { hide: true, reason: "not-interest-title" };
+      // "show only" mode: hide anything whose photo isn't one of your interests
+      if (res.interestShare != null && res.interestShare < settings.imageThreshold) {
+        return { hide: true, reason: "not-interest" };
+      }
     }
     return SHOW;
+  }
+  // How sure a title must be. Measured with the fp32 text model on 140
+  // labelled titles (lab/titles.json, lab/title-probe.mjs, Dec 22 2026):
+  // below 0.01 hid 43 of 61 non-interests and none of 65 interests (the
+  // lowest, "2020 Transition Sentinel", 0.019); 0.7 or more showed 54 of the
+  // interests and none of the rest. The model doesn't know many bicycle model
+  // names (Pivot Switchblade 0.03, Yeti SB140 0.05): those are left to the photo.
+  const TITLE_VETO = 0.01, TITLE_SHOW = 0.7;
+  // titles not read yet (the text model still downloading): checked again
+  const TITLE_RECHECK_MS = 20000;
+  let titleRecheckTimer = null;
+  function scheduleTitleRecheck() {
+    if (titleRecheckTimer) return;
+    titleRecheckTimer = setTimeout(() => {
+      titleRecheckTimer = null;
+      const ids = [];
+      for (const [id, v] of imgVerdicts) if (v.state === "done" && v.res.titlePending) { v.stale = true; ids.push(id); }
+      if (ids.length) reprocessIds(ids);
+    }, TITLE_RECHECK_MS);
   }
 
   // how long cards wait for their photo's verdict (Copy debug report, popup)
@@ -883,12 +917,13 @@
         }
       }
       reprocessIds(items.map((it) => it.id));
+      if ((results || []).some((r) => r.titlePending)) scheduleTitleRecheck();
       if (recovered) retryFailed();
     };
     const timer = setTimeout(() => finish(null, { code: "slow", message: "the image filter is too slow to answer" }), imgTimeoutMs());
     try {
       chrome.runtime.sendMessage({ type: "imageScore", items, prompts: imagePromptList().list,
-                                   interests: activeInterests(),
+                                   interests: activeInterests(), judge: settings.interestJudge,
                                    threshold: settings.imageThreshold }, (resp) => {
         if (chrome.runtime.lastError || !resp) finish(null, { code: "error", message: "the extension's background didn't answer" });
         else if (resp.error) finish(null, { code: resp.code, message: resp.error });
@@ -1130,7 +1165,7 @@
     // image scores, for tuning thresholds (Elements panel)
     const v = settings.imageFilter && imgVerdicts.get(listingId(anchor));
     if (v && v.state === "done") {
-      anchor.dataset.mplensImg = `match=${v.res.blockShare ?? "-"} similar=${v.res.similarity ?? "-"}`;
+      anchor.dataset.mplensImg = `match=${v.res.blockShare ?? "-"} similar=${v.res.similarity ?? "-"} interest=${v.res.interestShare ?? "-"} title=${v.res.titleShare ?? (v.res.titlePending ? "pending" : "-")}`;
     }
     const cell = c.cell;
     if (r.unrendered) {
@@ -1158,7 +1193,8 @@
     "geocode-miss": "unknown place", "sponsored": "ad", "ad": "ad",
     "image-match": "photo match", "image-similar": "like one you dismissed",
     "repeat": "repeat of a listing above",
-    "not-interest": "not one of your interests"
+    "not-interest": "not one of your interests",
+    "not-interest-title": "its title isn't one of your interests"
   };
   function reasonLabel(reason) {
     const [base, cat] = (reason || "").split(":");

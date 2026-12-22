@@ -217,14 +217,14 @@ async function engineRequest(op, body, timeoutMs) {
     throw new ServiceError("no-runtime", "the model runtime (vendor/) is missing from the extension's folder");
   }
   await ensureOffscreen();
-  const { engineDevice } = await chrome.storage.local.get({ engineDevice: "" });   // tests: "wasm"
+  const { engineDevice, engineText } = await chrome.storage.local.get({ engineDevice: "", engineText: "" });   // tests: "wasm"; "gpu": the text model in fp32 on WebGPU
   let timer;
   const late = new Promise((_, reject) => {
     timer = setTimeout(() => reject(new ServiceError("slow", "the image model in this browser is too slow to answer")), timeoutMs);
   });
   let r;
   try {
-    r = await Promise.race([sendToEngine({ target: "mplens-engine", op, body, device: engineDevice }), late]);
+    r = await Promise.race([sendToEngine({ target: "mplens-engine", op, body, device: engineDevice, text: engineText }), late]);
   } finally { clearTimeout(timer); }
   if (!r) throw new ServiceError("error", "the image model in this browser didn't answer");
   if (r.restart) restartEngine();
@@ -233,7 +233,7 @@ async function engineRequest(op, body, timeoutMs) {
 }
 
 // op -> how long it may take (the first photos wait for the model to load)
-const IMAGE_TIMEOUTS = { score: 25000, addExamples: 25000, removeExamples: 8000, learned: 15000, health: 20000 };
+const IMAGE_TIMEOUTS = { score: 25000, addExamples: 25000, removeExamples: 8000, learned: 15000, health: 20000, titles: 60000 };
 const imageCall = (op, body) => engineRequest(op, body, IMAGE_TIMEOUTS[op]);
 
 // which page asked (the in-browser engine drops a reloaded page's queued photos)
@@ -250,7 +250,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.target === "mplens-engine") return;   // for the offscreen page
   if (msg.type === "imageScore") {
     return relay(imageCall("score", { items: msg.items, prompts: msg.prompts, interests: msg.interests || [],
-                                      like: msg.like || [], threshold: msg.threshold, from: pageOf(sender) }), sendResponse);
+                                      like: msg.like || [], threshold: msg.threshold, judge: msg.judge || "both", from: pageOf(sender) }), sendResponse);
   }
   if (msg.type === "imageExampleAdd") {
     return relay(imageCall("addExamples", { items: msg.items, from: pageOf(sender) }), sendResponse);
@@ -267,6 +267,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       .then((s) => imageCall("learned", { prompts: globalThis.mplensChosenPrompts(s).list,
                                           interests: s.imageInterestsOn ? s.imageInterests : [],
                                           threshold: s.imageThreshold })), sendResponse);
+  }
+  // listing titles scored against interests (lab/title-probe and the title check)
+  if (msg.type === "imageTitles") {
+    return relay(imageCall("titles", { titles: msg.titles || [], interests: msg.interests || [], prefix: msg.prefix || "" }), sendResponse);
   }
   if (msg.type === "imageHealth") {
     return relay(imageCall("health", { load: !!msg.load }), sendResponse);

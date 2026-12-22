@@ -91,8 +91,15 @@ the features; this file is the working context.
   (ONNX, fp32, WebGPU) embeds photos; a linear adapter (`model/adapter.bin`)
   maps them into SigLIP 2 so400m's space, where they're scored exactly as
   `server/app.py` scores them. Built-in descriptions are precomputed
-  (`model/texts.bin`); typed ones use the base text model (int8, wasm) plus
-  `model/text-adapter.bin`. Photos are resized with a bit-exact port of
+  (`model/texts.bin`); typed ones and listing titles use the base text model
+  (fp32 on WebGPU, 1.1 GB; int8 on wasm when the engine runs on the CPU, or
+  storage.local `engineText: "int8"`) plus `model/text-adapter.bin`.
+  Interests are judged per `interestJudge`: "both" (default: title share
+  ≥ 0.7 shows, < 0.01 hides, else the photo decides), "photo", or "title"
+  (no photos fetched: photo categories and dismissed look-alikes don't
+  apply). Titles are cached in memory only (`titleCache`, 5000). Until the
+  text model has loaded, "both" lets the photo decide and re-checks later
+  (`titlePending`); "title" waits like the photo model. Photos are resized with a bit-exact port of
   Pillow's bilinear resize (`engine/preprocess.js`): the browser's own resize
   shifted embeddings enough to flip decisions. Examples, photo vectors and
   typed descriptions are stored in IndexedDB. Photos are prepared by a pool of
@@ -173,6 +180,16 @@ also saves a structure report to `chrome.storage.local` (`debugReport`).
   while WebGPU fp32 matches CPU fp32 to 5 decimals. On the M4 Pro they'd only
   save ~6 ms/photo (12.5 vs 19 ms in batches of 8).
 - The big model's int8 text half is too lossy (89% on interests).
+- Listing titles (Dec 22 2026, 140 labelled titles, `lab/titles.json`,
+  `lab/title-probe.mjs`): base text int8 on wasm ~150–205 ms a title and
+  misses brand/model names ("Husqvarna tc250" 0.04); fp32 on WebGPU ~11 ms a
+  title and knows far more (0.95; "Sherco se250" 0.98). fp32: < 0.01 hides 43
+  of 61 non-interests and none of 65 interests; ≥ 0.7 shows 54 interests and
+  no non-interest. Still unknown to it: many bicycle model names (Transition
+  Sentinel 0.02, Pivot Switchblade 0.03, Yeti SB140 0.05) and "2023 Husqvarna
+  250" (0.05). An interest like "a photo of a toyota land cruiser" makes every
+  car title an interest (4Runner, Lexus, Subaru ~1). fp16/q4f16 compute wrong
+  on these GPUs; int8 can't use WebGPU (ONNX Runtime lacks the ops).
 - Graphics chip out of memory (Dec 10 2026, the RTX 4090 box: local LLMs
   held 21 of 24 GB, 0.5 GB free; the model needs ~0.8 GB of buffers): WebGPU
   makes the buffer invalid and reports the out-of-memory error only on the
