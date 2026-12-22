@@ -2195,9 +2195,28 @@
                                       batches: probe.batches.slice(-25), net: probe.net.slice(-40),
                                       markerFires: probe.recentFires.slice(-30).map((f) => ({ t: f.t, sy: f.sy, tag: f.target && f.target.tag, h: f.target && f.target.h })) },
                      layout: compactInfo && { why: compactInfo.why, groups: compactInfo.groups.length, ...layoutHealth },
-                     idle: idleReport(probe) });
+                     idle: idleReport(probe), decisions: decisionsReport() });
     }
   });
+
+  // debug: each listing on the page, in page order, with what the image
+  // filter saw (photo's interest score, title's score) and what was decided:
+  // the data to tune how photo and title combine
+  function decisionsReport() {
+    const out = [], seen = new Set();
+    for (const a of document.querySelectorAll(ITEM_SEL)) {
+      const id = listingId(a);
+      if (!id || seen.has(id) || out.length >= 300) continue;
+      seen.add(id);
+      const v = imgVerdicts.get(id), r = v && v.state === "done" ? v.res : null;
+      out.push({ title: ((v && v.title) || (a.__mplens && a.__mplens.title) || "").slice(0, 60),
+                 photo: r ? r.interestShare : undefined, titleScore: r ? r.titleShare ?? (r.titlePending ? "pending" : undefined) : undefined,
+                 block: r && r.blockShare ? r.blockShare : undefined,
+                 state: (a.dataset.mplens || "?") + (a.dataset.mplensWhy ? " " + a.dataset.mplensWhy : "") });
+    }
+    return { judge: settings.interestJudge, threshold: settings.imageThreshold, titleShow: TITLE_SHOW, titleVeto: TITLE_VETO,
+             interests: interestsApply() ? (settings.imageInterests || []).length : 0, listings: out };
+  }
 
   // debug: what kept the page busy in the last 30 s. Read it after leaving
   // the page alone for half a minute (once the feed has stopped loading):
