@@ -90,8 +90,10 @@ the features; this file is the working context.
   "Listed within" (`recency`) uses them too: Facebook ignores
   `daysSinceListed` on Today's picks (Dec 22 2026: `?daysSinceListed=1`
   showed listings 13d-5mo old), so `evaluate` hides older ones itself
-  ("age"); a card drawn before its date is checked again when it arrives;
-  no date: shown (`test/recency.test.mjs`).
+  ("age"). Facebook draws listings as its answer streams in, and the dates
+  are read once it's complete, so a card without its date stays pending
+  until it arrives, at most 8 s (`DATE_WAIT_MS`; some listings have none):
+  shown and then hidden, it left holes on screen (`test/recency.test.mjs`).
 - The settings' image status line scrolls itself into view only for an
   answer to a click (Test, turning the filter on): the quiet check on
   opening (and its 1.5 s polls while a model downloads) made the panel open

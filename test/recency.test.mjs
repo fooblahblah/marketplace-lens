@@ -2,7 +2,11 @@
 // Dec 22 2026: /marketplace?daysSinceListed=1 showed listings 13d to 5mo
 // old), so the extension hides older listings itself, by each listing's
 // creation_time; also with the date labels off. A listing without a date
-// stays (can't tell). The mock, like Today's picks, ignores the parameter.
+// is shown after a wait (a few seconds). The mock, like Today's picks,
+// ignores the parameter. A card drawn before its date (Facebook draws a
+// listing as its answer streams in; the dates are read once it's complete)
+// waits for it instead of showing and then leaving a hole (owner, Dec 22
+// 2026: Today's picks full of gaps).
 //   node test/recency.test.mjs [extension dir]
 import { resolve } from "node:path";
 import { launch, sleep } from "./cdp.mjs";
@@ -21,18 +25,28 @@ try {
   await sleep(500);
   await b.ev(`chrome.storage.sync.set({ recency: 7, showDates: false })`, pop.sessionId);
   await sleep(300);
-  const page = await b.open(server.url("dates"));
-  await sleep(4000);
+  const page = await b.open(server.url("dates") + "?daysSinceListed=7");
+  await sleep(300);
+  // every listing ever shown on this page
+  await b.ev(`window.everShown = new Set();
+    const note = () => { for (const a of document.querySelectorAll('a[data-mplens="show"]')) everShown.add(a.getAttribute("href").match(/\\d+/)[0]); };
+    new MutationObserver(note).observe(document, { subtree: true, attributes: true, attributeFilter: ["data-mplens"] }); note();`, page.sessionId);
+  await sleep(2500);
+  check((await b.ev(`document.querySelector('a[href*="/7005/"]').dataset.mplens`, page.sessionId)) === "pending",
+        "the undated listing waits a while for its date");
+  await sleep(7000);
   let s = await b.ev(STATES, page.sessionId);
   console.log("   " + Object.entries(s).map(([id, v]) => `${id}:${v}`).join(" "));
   check(/daysSinceListed=7/.test(await b.ev("location.href", page.sessionId)), "Facebook is still asked (daysSinceListed=7)");
   check(shown(s) === "7001 7002 7005 7006", `last 7 days, labels off: 3h, 2d, 20m and the undated one shown (${shown(s)})`);
-  // after the reload that asks Facebook, the first ones are hidden from memory
-  check(["7003", "7004", "7007", "7008"].every((id) => /^hide:(age|remembered)$/.test(s[id])) && s[7007] === "hide:age",
+  // (checked again later, they're hidden from memory: "remembered")
+  check(["7003", "7004", "7007", "7008"].every((id) => /^hide:(age|remembered)$/.test(s[id])),
         "older ones hidden as too old, from the page's data and a load-more answer drawn before its dates");
+  const ever = (await b.ev(`[...everShown].sort().join(" ")`, page.sessionId));
+  check(ever === "7001 7002 7005 7006", `none of them was ever shown, so no holes (ever shown: ${ever})`);
 
   await b.ev(`chrome.storage.sync.set({ recency: 1, showDates: true })`, pop.sessionId);
-  await sleep(4000);
+  await sleep(11000);
   s = await b.ev(STATES, page.sessionId);
   check(shown(s) === "7001 7005 7006", `last 24h: 3h, 20m and the undated one (${shown(s)})`);
 

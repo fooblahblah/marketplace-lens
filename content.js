@@ -659,7 +659,33 @@
   // -> {hide, pending?, cacheable?}. cacheable = safe to remember by listing ID:
   // only decisions made from a fully rendered card (location and price read),
   // never "no readable location", which may just mean the text hadn't loaded.
+  // "Listed within": a listing's date usually comes with Facebook's answer,
+  // read once the answer is complete, while Facebook draws each listing as
+  // the answer streams in. A card without its date waits for it (shown and
+  // then hidden as too old, it left a hole on screen: Today's picks full of
+  // gaps, Dec 22 2026), but not for ever: some listings have none.
+  const DATE_WAIT_MS = 8000;
+  const dateWait = new Map();                  // listing ID -> first checked
+  function waitingForDate(id) {
+    if (!settings.recency || !id || listedAt.has(id)) return false;
+    const now = Date.now();
+    if (!dateWait.has(id)) {
+      dateWait.set(id, now);
+      setTimeout(() => {
+        const waiting = [...document.querySelectorAll(`a[href*="/marketplace/item/${id}"]`)]
+          .filter((a) => a.dataset.mplens === "pending");
+        if (waiting.length) processAnchors(waiting);
+      }, DATE_WAIT_MS + 50);
+    }
+    return now - dateWait.get(id) < DATE_WAIT_MS;
+  }
+
   function evaluate(d, id) {
+    const r = evaluateRules(d, id);
+    return !r.hide && !r.pending && waitingForDate(id) ? PENDING : r;
+  }
+
+  function evaluateRules(d, id) {
     const loc = (d.location || "").toLowerCase();
     const complete = !!d.location && d.price !== null;
     const hide = (cacheable, reason) => ({ hide: true, cacheable: cacheable && complete, reason });
@@ -691,8 +717,7 @@
     }
 
     // "Listed within": Facebook ignores daysSinceListed on Today's picks, so
-    // it's checked here too. No date known (yet): shown, and checked again
-    // when it arrives (the "mplens-dates" listener)
+    // it's checked here too. No date known yet: see waitingForDate
     if (settings.recency && id) {
       const t = listedAt.get(id);
       if (t != null && Date.now() / 1000 - t > settings.recency * 86400) return hide(true, "age");
