@@ -415,9 +415,12 @@ also saves a structure report to `chrome.storage.local` (`debugReport`).
     9 days old, in no order of age); the second page came back empty. The
     first My picks showed 28 + 2 hidden = 2 × 15 for two words, "fewer
     than I expected". So "Suggested" is now asked without a day list
-    unless "Listed within" is set. Not yet known from the real page: how
-    many it gives then, and whether its next page works (`picks.searches`:
-    `listings`, `hasNext`, `morePages`). Facebook's own search page for
+    unless "Listed within" is set. Once My picks paged past empty pages
+    (`EMPTY_PAGES`), "Listed within 7 days" worked on the real page: 57
+    listings at first, 320 after ~36 s of scrolling and still loading,
+    none older than 7 days; about as many left out, nearly all "not one of
+    your interests" (Facebook pads a dated search with caulking, Lego,
+    cars, scooters). Facebook's own search page for
     "dirt bike" (default "Suggested") goes on for many screens (owner);
     My picks' next pages stopped after two or three: see Open ideas.
   - Newest first (`CREATION_TIME_DESCEND`): ~100 results (~17 h for "dirt
