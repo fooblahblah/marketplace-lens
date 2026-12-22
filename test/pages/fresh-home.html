@@ -3,7 +3,8 @@
      /marketplace?page=fresh-home (test/fresh-ask.test.mjs): a feed that
      never sends a search itself. Like Facebook's page it has the session's
      parameters in its modules (window.require; not with &noRequire=1) and
-     sends them with its own "load more" request, one second after loading. -->
+     sends them with its own "load more" request, one second after loading
+     (not with &noFeed=1). -->
 <html><head><meta charset="utf-8"><style>
 body { margin: 0; font: 14px sans-serif } #feed { width: 1282px }
 .row { display: flex; flex-wrap: wrap; margin: -4px }
@@ -31,7 +32,7 @@ function row(ids) {
 }
 row([8001, 8002, 8003, 8004, 8005]);
 row([8006, 8007, 8008, 8009, 8010]);
-setTimeout(() => {
+if (!new URLSearchParams(location.search).has("noFeed")) setTimeout(() => {
   const x = new XMLHttpRequest();
   x.open("POST", "/api/graphql/");
   x.setRequestHeader("Content-Type", "application/x-www-form-urlencoded");

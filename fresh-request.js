@@ -42,15 +42,19 @@
   // The recipe's search with other words, newest first, without the filters
   // of the search it was learned on. Location, radius and the delivery
   // flags stay: they're Facebook's own idea of where the owner is.
+  // ask.sort "suggested": Facebook's own order (it sends no sort key for
+  // it). ask.price [low, high]: a price band, in cents; null = no bound.
   function searchBody(recipe, session, ask) {
     const vars = JSON.parse(recipe.variables);
     vars.cursor = ask.cursor;
     vars.params.bqf.query = ask.query;
     const brp = vars.params.browse_request_params || (vars.params.browse_request_params = {});
-    brp.commerce_search_sort_by = NEWEST;
+    if (ask.sort === "suggested") delete brp.commerce_search_sort_by;
+    else brp.commerce_search_sort_by = NEWEST;
     brp.commerce_search_and_rp_ctime_days = dayList(ask.days, ask.nowMs);
-    brp.filter_price_lower_bound = 0;
-    brp.filter_price_upper_bound = PRICE_MAX;
+    const [low, high] = ask.price || [];
+    brp.filter_price_lower_bound = low || 0;
+    brp.filter_price_upper_bound = high || PRICE_MAX;
     brp.commerce_search_and_rp_category_id = [];
     brp.commerce_search_and_rp_condition = null;
     brp.commerce_search_and_rp_available = true;

@@ -63,6 +63,19 @@ try {
   const page2 = JSON.parse(new URLSearchParams(F.searchBody(recipe, {}, { query: "x", cursor: "c1", days: 1, nowMs: noon })).get("variables"));
   check(page2.cursor === "c1" && page2.params.browse_request_params.commerce_search_and_rp_ctime_days === "20809;20808", "a later page: its cursor; 1 day: 2 numbers");
   check(JSON.parse(recipe.variables).cursor === "abc", "the recipe itself is not changed");
+  // other sorts and a price band (the debug-mode test of how far back a search reaches)
+  const band = JSON.parse(new URLSearchParams(F.searchBody(recipe, {}, { query: "x", cursor: null, days: 7, nowMs: noon, price: [400000, null] })).get("variables"))
+    .params.browse_request_params;
+  check(band.filter_price_lower_bound === 400000 && band.filter_price_upper_bound === 214748364700 && band.commerce_search_sort_by === "CREATION_TIME_DESCEND",
+        "a price band: its lower bound, the plain upper bound, still newest first");
+  const band2 = JSON.parse(new URLSearchParams(F.searchBody(recipe, {}, { query: "x", cursor: null, days: 7, nowMs: noon, price: [0, 50000] })).get("variables"))
+    .params.browse_request_params;
+  check(band2.filter_price_lower_bound === 0 && band2.filter_price_upper_bound === 50000, "…or an upper bound");
+  const newestRecipe = { ...recipe, variables: JSON.stringify({ ...VARS, params: { ...VARS.params,
+    browse_request_params: { ...VARS.params.browse_request_params, commerce_search_sort_by: "CREATION_TIME_DESCEND" } } }) };
+  const sug = JSON.parse(new URLSearchParams(F.searchBody(newestRecipe, {}, { query: "x", cursor: null, days: 7, nowMs: noon, sort: "suggested" })).get("variables"))
+    .params.browse_request_params;
+  check(!("commerce_search_sort_by" in sug), "Facebook's Suggested order: no sort key at all, even when the recipe had one");
 
   // --- sessionFromPage ---
   const mods = { DTSGInitialData: { token: "ab" }, LSD: { token: "L" }, CurrentUserInitialData: { USER_ID: "42" },

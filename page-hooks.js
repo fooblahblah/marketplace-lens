@@ -249,13 +249,18 @@
       donorWaiters.push(() => { clearTimeout(timer); done(lastRequest); });
     });
   }
-  // Where the session's parameters come from. A, A2: the page's own modules
-  // (no request of Facebook's needed first). B: copied from Facebook's
-  // latest request on this page, with its headers. C: as B, plain headers.
-  const DONOR_WAIT_MS = 60000;
-  async function tryWay(way, ask) {
+  // Where the session's parameters come from. B: copied from Facebook's
+  // latest request on this page, with its headers: the closest to a request
+  // of Facebook's own, so tried first. A2, A: the page's own modules (no
+  // request of Facebook's needed first; A the bare minimum). C: as B, plain
+  // headers.
+  const WAYS = ["B", "A2", "A", "C"];
+  const DONOR_WAIT_MS = 5000;              // the page makes several requests as it loads
+  // moved(): the tab was hidden or the page left since the ask began
+  async function tryWay(way, ask, moved) {
     const t0 = now();
     const fail = (error, status = null) => ({ status, ms: now() - t0, answer: null, error });
+    if (moved()) return fail("left the page");
     let url;
     try { url = new URL(ask.recipe.url, location.origin); } catch (e) { return fail("bad address in the recipe"); }
     // only ever Facebook's own GraphQL address on this site
@@ -269,7 +274,8 @@
       if (session.lsd) headers["X-FB-LSD"] = session.lsd;
       headers["X-FB-Friendly-Name"] = name;
     } else {
-      const donor = await waitForRequest(DONOR_WAIT_MS);
+      const donor = way === "B" ? await waitForRequest(DONOR_WAIT_MS) : lastRequest;
+      if (moved()) return fail("left the page");
       if (!donor) return fail("no request of Facebook's on this page to copy from");
       session = FR.sessionFromBody(donor.body);
       if (way === "B") {
@@ -279,7 +285,8 @@
       }
     }
     try {
-      const body = FR.searchBody(ask.recipe, session, { query: ask.query, cursor: ask.cursor, days: ask.days, nowMs: Date.now() });
+      const body = FR.searchBody(ask.recipe, session, { query: ask.query, cursor: ask.cursor, days: ask.days, nowMs: Date.now(),
+                                                        sort: ask.sort, price: ask.price });
       const res = await nativeFetch.call(window, url.href, { method: "POST", body, headers, credentials: "include" });
       const answer = FR.readAnswer(await res.text());
       const error = answer.listings.length ? null : answer.errors[0] || (res.ok ? "no listings in the answer" : "status " + res.status);
@@ -292,13 +299,19 @@
     const tried = [];
     const out = { reqId: ask.reqId, way: null, tried, listings: [], endCursor: null, hasNext: false, error: null };
     if (!FR || !ask.recipe) { out.error = "no recipe"; return out; }
-    for (const way of ask.way ? [ask.way] : ["A", "A2", "B", "C"]) {
-      const r = await tryWay(way, ask);
+    // asked for one page, in a tab on screen: nothing is sent from anywhere
+    // else (a way may wait for a request of Facebook's before it sends)
+    const path = location.pathname, search = () => new URLSearchParams(location.search).has("query");
+    const wasSearch = search();
+    const moved = () => document.hidden || location.pathname !== path || search() !== wasSearch;
+    for (const way of WAYS.includes(ask.way) ? [ask.way] : WAYS) {
+      const r = await tryWay(way, ask, moved);
       tried.push({ way, status: r.status, ms: r.ms, listings: r.answer ? r.answer.listings.length : 0, error: r.error });
       if (r.answer && r.answer.listings.length) {
-        return { ...out, way, listings: r.answer.listings, endCursor: r.answer.endCursor, hasNext: r.answer.hasNext };
+        return { ...out, way, listings: r.answer.listings, endCursor: r.answer.endCursor, hasNext: r.answer.hasNext, error: null };
       }
       out.error = r.error;
+      if (r.error === "left the page") break;
     }
     return out;
   }

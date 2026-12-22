@@ -146,10 +146,23 @@ probe twice across pages was too fiddly, and the owner asked for it to be
 automated. So the test moves into the build:
 **the first build step is the go / no-go.** It adds only the plumbing:
 `page-hooks.js` keeps the recipe whenever the owner's own search loads
-more, and on the home page asks one search (ways A, A2, B, C in turn until
-one returns listings), once per page load, in debug mode only; the debug
-report's `fresh` section says which way worked (status, listing count,
-newest-first count, time; no tokens). The owner then only searches once as
+more, and on the home page asks one search, once per page load, in debug
+mode only, in a tab on screen; the debug report's `fresh` section says
+which way worked (status, listing count, newest-first count, time; no
+tokens). The ways are tried B, A2, A, C until one returns listings: B
+first, because it is the closest to a request of Facebook's own (review,
+Dec 22 2026: a bare request from the owner's session might look unlike
+the page's). B waits up to 5 s for a request of Facebook's to copy.
+If that search answers, the same test measures how far back searches reach
+(the owner's choice, Dec 22 2026; at most nine more requests): a narrow
+word ("ktm") and a price band of the first search ($4,000 and up), newest
+first, each until Facebook's padding, two days back or three pages; and
+the first search in Facebook's "Suggested" order, up to three pages. Is
+the ~100-result cap a count (then narrower searches reach further back) or
+a time? How many listings does "Suggested" really give (a probe got 15 and
+an empty second page)? The owner's idea for a second view rests on the
+last: a fast page like Today's picks from several "Suggested" searches in
+parallel, on topic but in no order of date, probably separate from Fresh. The owner then only searches once as
 usual, opens Today's picks and copies the debug report. Nothing else of
 Fresh is built before that report shows a way that works. The way that
 works is the one Fresh uses.
