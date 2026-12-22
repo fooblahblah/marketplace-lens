@@ -78,7 +78,8 @@ try {
   check(!("commerce_search_sort_by" in sug), "Facebook's Suggested order: no sort key at all, even when the recipe had one");
   const anyAge = JSON.parse(new URLSearchParams(F.searchBody(recipe, {}, { query: "x", cursor: null, days: null, nowMs: noon, sort: "suggested" })).get("variables"))
     .params.browse_request_params;
-  check(!("commerce_search_and_rp_ctime_days" in anyAge), "no days asked: no date limit at all, even when the recipe had one");
+  check("commerce_search_and_rp_ctime_days" in anyAge && anyAge.commerce_search_and_rp_ctime_days === null,
+        "no days asked: no date limit, sent as null as Facebook's own search page does, even when the recipe had one");
 
   // --- sessionFromPage ---
   const mods = { DTSGInitialData: { token: "ab" }, LSD: { token: "L" }, CurrentUserInitialData: { USER_ID: "42" },

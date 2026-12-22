@@ -442,6 +442,13 @@ also saves a structure report to `chrome.storage.local` (`debugReport`).
   search page's requests, recorded as the owner scrolls one). The owner
   doesn't want price ranges or other workarounds: the same searches,
   paged as Facebook pages them.
+  Seen on the real page with Claude in Chrome (Dec 22 2026): Facebook's own
+  "dirt bike" search page asks `count: 24`, `commerce_search_and_rp_ctime_days:
+  null`, gets 24 listings a page with `page_info` at
+  `marketplace_search.feed_units` and `has_next_page` true each time, and
+  its first paging request came back with no listings and a next page: it
+  just asks on. My picks stopped a search at its first empty page; now
+  only after 3 in a row (`EMPTY_PAGES`), and no date limit is sent as null.
 - fp16 only if a later ONNX Runtime / model export computes it correctly
   (startup self-check against a fixed test image); it would mainly halve the
   download, since fp32 is already fast enough.

@@ -50,8 +50,11 @@ const photoBike = ["dirtbike-00", "dirtbike-01", "mtb-00", "mtb-01", "sofa-00", 
 // a search Facebook gives more than one page of in its "Suggested" order
 // (asked without a date limit): 40 listings, 1 hour to 40 days old
 const deep = Array.from({ length: 40 }, (_, i) => mk(7201 + i, `Deep bike ${i + 1}`, 3600 + i * 88000));
+// "gappy bike": a page of 15, then an empty page that still says there is
+// a next one (Facebook's own search page got one, Dec 22 2026), then 10 more
+const gappy = Array.from({ length: 25 }, (_, i) => mk(7401 + i, `Gappy bike ${i + 1}`, 3600 + i * 7000));
 const PAGED = new Set(["deep bike"]);
-export const FIXTURES = { "dirt bike": dirt, "deep bike": deep, "mountain bike": mountain, "ktm": ktm, "dirt bike $": dirtDear,
+export const FIXTURES = { "dirt bike": dirt, "deep bike": deep, "gappy bike": gappy, "mountain bike": mountain, "ktm": ktm, "dirt bike $": dirtDear,
                           "emoto": emoto, "slow bike": slow, "odd bike": odd, "far bike": far, "photo bike": photoBike, "nothing": [] };
 // how long the mock waits before answering a search
 export const SEARCH_DELAY_MS = { "slow bike": 6000 };
@@ -90,6 +93,12 @@ export function searchAnswer(params) {
   const nowS = Math.round(Date.now() / 1000);
   // Facebook's own "Suggested" order (no sort asked): 15 listings in no
   // order of age, and nothing after them
+  if (sort == null && query === "gappy bike") {
+    const pages = [gappy.slice(0, 15), [], gappy.slice(15)];
+    const edges = (pages[page] || []).map((f) => ({ node: { listing: fbListing(f, nowS) } }));
+    const more = page < 2;
+    return JSON.stringify({ data: { marketplace_search: { feed_units: { edges, page_info: { end_cursor: more ? "p" + (page + 1) : null, has_next_page: more } } } } });
+  }
   if (sort == null && PAGED.has(query) && days == null) {
     const all = FIXTURES[query], edges = all.slice(page * PAGE, (page + 1) * PAGE).reverse().map((f) => ({ node: { listing: fbListing(f, nowS) } }));
     const more = (page + 1) * PAGE < all.length;

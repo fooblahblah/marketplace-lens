@@ -217,6 +217,17 @@ try {
   await sleep(2000);
   check(server.searches.length === before + 3 && /everything/i.test(await endText()), `at the end of every search: nothing more asked, and the page says so (${server.searches.length - before}; ${await endText()})`);
   await close(page);
+
+  // --- an empty page that says there is a next one: the search goes on ---
+  await store("sync", { mySearches: ["gappy bike"] });
+  before = server.searches.length;
+  page = await b.open(HOME);
+  await sleep(3500);
+  for (let i = 0; i < 6; i++) { await b.ev(`scrollTo(0, document.documentElement.scrollHeight); 1`, page.sessionId); await sleep(800); }
+  got = await ids(page);
+  const cursors = JSON.stringify(server.searches.slice(before).map((x) => x.cursor));
+  check(got.length === 25 && cursors === JSON.stringify([null, "p1", "p2"]), `an empty page with a next page: asked on past it (${got.length} cards; ${cursors})`);
+  await close(page);
   await store("sync", { mySearches: ["dirt bike", "mountain bike"] });
 
   // --- a page slow to load makes its first request late: the search waits for it ---

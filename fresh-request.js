@@ -51,9 +51,9 @@
     const brp = vars.params.browse_request_params || (vars.params.browse_request_params = {});
     if (ask.sort === "suggested") delete brp.commerce_search_sort_by;
     else brp.commerce_search_sort_by = NEWEST;
-    // ask.days null: listings of any age (the search the recipe was learned on may have had a limit)
-    if (ask.days == null) delete brp.commerce_search_and_rp_ctime_days;
-    else brp.commerce_search_and_rp_ctime_days = dayList(ask.days, ask.nowMs);
+    // ask.days null: listings of any age, sent as null as Facebook's own
+    // search page does (the recipe's search may have had a limit)
+    brp.commerce_search_and_rp_ctime_days = ask.days == null ? null : dayList(ask.days, ask.nowMs);
     const [low, high] = ask.price || [];
     brp.filter_price_lower_bound = low || 0;
     brp.filter_price_upper_bound = high || PRICE_MAX;

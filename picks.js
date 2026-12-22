@@ -46,6 +46,10 @@
   const MORE_AHEAD_PX = 1500;
   // this many loads in a row that drew nothing (all filtered out): wait for a click
   const DRY_LOADS = 5;
+  // Facebook's own search page got a page with no listings that still said
+  // there was a next one, and asked on (Dec 22 2026); a search stops only
+  // after this many such pages in a row
+  const EMPTY_PAGES = 3;
 
   let on = false;                    // My picks selected (chrome.storage.local "picksOn")
   let loaded = false;
@@ -270,8 +274,9 @@
       if (run !== r || b.error === "left the page") return;
       a.pages.push({ ms: Math.round(performance.now() - t0), listings: b.listings.length, new: b.listings.filter((l) => !have.has(l.id)).length,
                      hasNext: !!b.hasNext, error: b.error || null, pageInfos: b.pageInfos || null, sent: a.pages.length ? undefined : b.sent || null });
-      // an error or an empty page: no more of this search
-      a.hasNext = !b.error && b.listings.length > 0 && !!b.hasNext && !!b.endCursor;
+      // an error, no next page, or several empty pages in a row: no more of this search
+      a.empty = b.listings.length ? 0 : (a.empty || 0) + 1;
+      a.hasNext = !b.error && !!b.hasNext && !!b.endCursor && a.empty < EMPTY_PAGES;
       a.cursor = a.hasNext ? b.endCursor : null;
       for (const l of b.listings) if (!have.has(l.id)) { have.add(l.id); found.push({ ...l, terms: [a.term] }); }
     }));
