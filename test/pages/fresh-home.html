@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<!-- The Marketplace home page ("Today's picks"), served at
+     /marketplace?page=fresh-home (test/fresh-ask.test.mjs): a feed that
+     never sends a search itself. Like Facebook's page it has the session's
+     parameters in its modules (window.require; not with &noRequire=1) and
+     sends them with its own "load more" request, one second after loading. -->
+<html><head><meta charset="utf-8"><style>
+body { margin: 0; font: 14px sans-serif } #feed { width: 1282px }
+.row { display: flex; flex-wrap: wrap; margin: -4px }
+.c { flex: 1 1 0px; min-width: 242px; max-width: 381px; padding: 0 4px; display: flex; flex-direction: column }
+.c .img { height: 300px; background: #ccc } .c a > div { display: block }
+</style></head><body><div id="feed"></div>
+<script>
+if (!new URLSearchParams(location.search).has("noRequire")) {
+  const modules = { DTSGInitialData: { token: "TESTTOKEN" }, LSD: { token: "LSDTOKEN" }, CurrentUserInitialData: { USER_ID: "1" },
+                    SiteData: { client_revision: 9, __spin_r: 9, __spin_b: "trunk", __spin_t: 5, hsi: "77", haste_session: "h.1" } };
+  window.require = (name) => { if (!(name in modules)) throw new Error("module not found: " + name); return modules[name]; };
+}
+const now = Math.round(Date.now() / 1000);
+const listing = (id) => ({ __typename: "GroupCommerceProductItem", id: String(id), marketplace_listing_title: "Item " + id,
+                           creation_time: now - 3600, listing_price: { amount: "10" } });
+function row(ids) {
+  const r = document.createElement("div"); r.className = "row";
+  for (const id of ids) {
+    const c = document.createElement("div"); c.className = "c";
+    c.innerHTML = '<a href="/marketplace/item/' + id + '/"><div class="img"></div><div>$' + id + '</div><div>Item ' + id + '</div><div>Denver, CO</div></a>';
+    r.append(c);
+  }
+  const wrap = document.createElement("div"); wrap.append(r);
+  document.getElementById("feed").append(wrap);
+}
+row([8001, 8002, 8003, 8004, 8005]);
+row([8006, 8007, 8008, 8009, 8010]);
+setTimeout(() => {
+  const x = new XMLHttpRequest();
+  x.open("POST", "/api/graphql/");
+  x.setRequestHeader("Content-Type", "application/x-www-form-urlencoded");
+  x.setRequestHeader("X-FB-Friendly-Name", "MarketplaceCometBrowseFeedLightPaginationQuery");
+  x.setRequestHeader("X-FB-LSD", "LSDTOKEN");
+  x.addEventListener("load", () => row([8011, 8012, 8013]));
+  x.send(new URLSearchParams({
+    av: "1", __user: "1", __a: "1", fb_dtsg: "TESTTOKEN", jazoest: "25", lsd: "LSDTOKEN", __spin_r: "9",
+    fb_api_req_friendly_name: "MarketplaceCometBrowseFeedLightPaginationQuery", variables: "{}", doc_id: "111",
+    mock_response: JSON.stringify({ data: { feed: { edges: [8011, 8012, 8013].map((id) => ({ node: { listing: listing(id) } })) } } })
+  }).toString());
+}, 1000);
+</script></body></html>

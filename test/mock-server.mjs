@@ -7,6 +7,7 @@ import { mkdtempSync, readFileSync, existsSync } from "node:fs";
 import { createServer } from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { SEARCH_QUERY, describeSearch, searchAnswer } from "./fresh-fixtures.mjs";
 
 // photosDir: also serve its files at https://scontent.xx.fbcdn.net/photos/<file>[?delay=<ms>]
 // (Facebook's photo host, for the image filter in this browser)
@@ -15,6 +16,7 @@ export function startMockServer(port = 8765, { photosDir } = {}) {
   execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=www.facebook.com",
     "-keyout", join(dir, "key.pem"), "-out", join(dir, "cert.pem"), "-days", "1"], { stdio: "ignore" });
   const pages = join(import.meta.dirname, "pages");
+  const searches = [];                // every Marketplace search request received (Fresh)
   const server = createServer({ key: readFileSync(join(dir, "key.pem")), cert: readFileSync(join(dir, "cert.pem")) },
     (req, res) => {
       const path = req.url.split("?")[0];
@@ -32,7 +34,15 @@ export function startMockServer(port = 8765, { photosDir } = {}) {
         let body = "";
         req.on("data", (d) => { body += d; });
         req.on("end", () => {
-          const answer = new URLSearchParams(body).get("mock_response");
+          const params = new URLSearchParams(body);
+          let answer = params.get("mock_response");
+          // a Marketplace search is answered from the fixtures (test/fresh-fixtures.mjs),
+          // whatever else the request carries (Fresh copies the session's
+          // parameters from another of the page's requests)
+          if (params.get("fb_api_req_friendly_name") === SEARCH_QUERY) {
+            searches.push(describeSearch(params));
+            answer = searchAnswer(params);
+          }
           if (answer == null) { res.writeHead(404); res.end(); return; }
           res.writeHead(200, { "Content-Type": "text/html" });
           res.end(answer);
@@ -48,6 +58,6 @@ export function startMockServer(port = 8765, { photosDir } = {}) {
       res.end(readFileSync(file));
     });
   server.listen(port);
-  return { url: (name) => `https://www.facebook.com/marketplace/category/${name}`, close: () => server.close(),
+  return { url: (name) => `https://www.facebook.com/marketplace/category/${name}`, close: () => server.close(), searches,
            chromeArgs: ["--ignore-certificate-errors", `--host-resolver-rules=MAP www.facebook.com 127.0.0.1:${port}, MAP scontent.xx.fbcdn.net 127.0.0.1:${port}`] };
 }

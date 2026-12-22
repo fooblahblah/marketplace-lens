@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<!-- A Marketplace search page (test/fresh-ask.test.mjs), opened with
+     ?query=<words>: like Facebook's, it sends one search request with the
+     session's parameters, here for a search on "Suggested" (no sort) with a
+     price cap and a category picked. The mock server answers it from
+     test/fresh-fixtures.mjs. -->
+<html><head><meta charset="utf-8"></head><body><div id="feed"></div>
+<script>
+const query = new URLSearchParams(location.search).get("query") || "dirt bike";
+const variables = {
+  count: 24, cursor: "abc", scale: 1,
+  params: {
+    bqf: { callsite: "COMMERCE_MKTPLACE_WWW", query },
+    browse_request_params: {
+      commerce_enable_local_pickup: true, commerce_enable_shipping: false, commerce_search_and_rp_available: true,
+      commerce_search_and_rp_category_id: ["123"], commerce_search_and_rp_condition: null,
+      commerce_search_and_rp_ctime_days: "20700;20699", filter_location_latitude: 40, filter_location_longitude: -105,
+      filter_price_lower_bound: 0, filter_price_upper_bound: 50000, filter_radius_km: 402
+    },
+    custom_request_params: { surface: "SEARCH", search_vertical: "C2C" }
+  }
+};
+setTimeout(() => {
+  const x = new XMLHttpRequest();
+  x.open("POST", "/api/graphql/");
+  x.setRequestHeader("Content-Type", "application/x-www-form-urlencoded");
+  x.setRequestHeader("X-FB-Friendly-Name", "CometMarketplaceSearchContentPaginationQuery");
+  x.setRequestHeader("X-FB-LSD", "LSDTOKEN");
+  x.send(new URLSearchParams({
+    av: "1", __user: "1", __a: "1", fb_dtsg: "TESTTOKEN", jazoest: "25", lsd: "LSDTOKEN", __spin_r: "9",
+    fb_api_caller_class: "RelayModern", fb_api_req_friendly_name: "CometMarketplaceSearchContentPaginationQuery",
+    server_timestamps: "true", variables: JSON.stringify(variables), doc_id: "777"
+  }).toString());
+}, 300);
+</script></body></html>

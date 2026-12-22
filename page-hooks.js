@@ -21,6 +21,14 @@
  * localStorage, so no flag can live there). content.js asks for the summary
  * with "mplens-probe-request" and reads it from <html data-mplens-probe>.
  * Nothing leaves the browser.
+ *
+ * Fresh (fresh-request.js, loaded just before this file): on a search page
+ * it notes the shape of Facebook's own search request (the "recipe": which
+ * query and variables, no tokens) and hands it to content.js; when
+ * content.js asks ("mplens-fresh-ask"), it sends that search itself with
+ * other words, newest first, and passes the listings back
+ * ("mplens-fresh-answer"). The session's parameters such a request needs
+ * are read here when it is sent and never leave this script.
  */
 (() => {
   "use strict";
@@ -145,11 +153,25 @@
     if (net.length > 150) net.shift();
   }
   const nativeOpen = XMLHttpRequest.prototype.open, nativeSend = XMLHttpRequest.prototype.send;
+  const nativeSetHeader = XMLHttpRequest.prototype.setRequestHeader;
   XMLHttpRequest.prototype.open = function (method, url, ...rest) {
     this.__mplensUrl = String(url);
+    this.__mplensHeaders = {};
     return nativeOpen.call(this, method, url, ...rest);
   };
+  XMLHttpRequest.prototype.setRequestHeader = function (name, value) {
+    if (this.__mplensHeaders) this.__mplensHeaders[name] = String(value);
+    return nativeSetHeader.call(this, name, value);
+  };
   XMLHttpRequest.prototype.send = function (body) {
+    if (/graphql/.test(this.__mplensUrl || "")) {
+      const text = noteRequest(this.__mplensUrl, body, this.__mplensHeaders);
+      if (isSearch(text)) {
+        this.addEventListener("load", () => {
+          try { if (!this.responseType || this.responseType === "text") sendRecipe(this.__mplensUrl, text, this.responseText); } catch (e) {}
+        }, { once: true });
+      }
+    }
     if (datesOn && /graphql/.test(this.__mplensUrl || "")) {
       this.addEventListener("load", () => {
         try { if (!this.responseType || this.responseType === "text") sendDates(this.responseText); } catch (e) {}
@@ -167,6 +189,12 @@
   window.fetch = function (input, init) {
     const url = typeof input === "string" ? input : (input && input.url) || "";
     const p = nativeFetch.apply(this, arguments);
+    if (/graphql/.test(url)) {
+      let headers = {};
+      try { new Headers(init && init.headers).forEach((v, k) => { headers[k] = v; }); } catch (e) { headers = {}; }
+      const text = noteRequest(url, init && init.body, headers);
+      if (isSearch(text)) p.then((r) => r.clone().text()).then((answer) => sendRecipe(url, text, answer), () => {});
+    }
     if (datesOn && /graphql/.test(url)) {
       p.then((r) => r.clone().text()).then(sendDates, () => {});
     }
@@ -178,6 +206,108 @@
     }
     return p;
   };
+
+  /* ---------- Fresh: Facebook's search request, learned and sent ----------
+   * See fresh-request.js. Facebook's latest GraphQL request on this page is
+   * kept in memory (way B below copies the session's parameters from it);
+   * nothing of it is stored or passed on. */
+  const FR = window.__mplensFreshRequest || null;
+  try { delete window.__mplensFreshRequest; } catch (e) {}
+  let lastRequest = null;                  // { url, body, headers }
+  let donorWaiters = [];
+  function bodyText(body) {
+    if (typeof body === "string") return body;
+    if (body instanceof URLSearchParams) return body.toString();
+    if (body instanceof FormData) {
+      const p = new URLSearchParams();
+      for (const [k, v] of body) { if (typeof v !== "string") return null; p.append(k, v); }
+      return p.toString();
+    }
+    return null;
+  }
+  // returns the body as text (null if it can't be read as form fields)
+  function noteRequest(url, body, headers) {
+    const text = bodyText(body);
+    if (text == null) return null;
+    lastRequest = { url: String(url), body: text, headers: headers || {} };
+    const waiting = donorWaiters;
+    donorWaiters = [];
+    for (const fn of waiting) fn();
+    return text;
+  }
+  const isSearch = (text) => !!FR && !!text && text.indexOf(FR.SEARCH_QUERY) >= 0;
+  // one of Facebook's own searches was answered with listings: its recipe
+  function sendRecipe(url, text, answer) {
+    if (!answer || answer.indexOf('"marketplace_listing_title"') < 0) return;
+    const recipe = FR.recipeFrom(text, url);
+    if (recipe) document.dispatchEvent(new CustomEvent("mplens-fresh-recipe", { detail: JSON.stringify(recipe) }));
+  }
+  function waitForRequest(ms) {
+    if (lastRequest) return Promise.resolve(lastRequest);
+    return new Promise((done) => {
+      const timer = setTimeout(() => done(null), ms);
+      donorWaiters.push(() => { clearTimeout(timer); done(lastRequest); });
+    });
+  }
+  // Where the session's parameters come from. A, A2: the page's own modules
+  // (no request of Facebook's needed first). B: copied from Facebook's
+  // latest request on this page, with its headers. C: as B, plain headers.
+  const DONOR_WAIT_MS = 60000;
+  async function tryWay(way, ask) {
+    const t0 = now();
+    const fail = (error, status = null) => ({ status, ms: now() - t0, answer: null, error });
+    let url;
+    try { url = new URL(ask.recipe.url, location.origin); } catch (e) { return fail("bad address in the recipe"); }
+    // only ever Facebook's own GraphQL address on this site
+    if (url.origin !== location.origin || !url.pathname.startsWith("/api/graphql")) return fail("bad address in the recipe");
+    const name = ask.recipe.fb_api_req_friendly_name;
+    let session, headers = { "Content-Type": "application/x-www-form-urlencoded" };
+    if (way === "A" || way === "A2") {
+      const s = typeof window.require === "function" ? FR.sessionFromPage(window.require, window.devicePixelRatio) : null;
+      if (!s) return fail("no session parameters in the page's modules");
+      session = s[way];
+      if (session.lsd) headers["X-FB-LSD"] = session.lsd;
+      headers["X-FB-Friendly-Name"] = name;
+    } else {
+      const donor = await waitForRequest(DONOR_WAIT_MS);
+      if (!donor) return fail("no request of Facebook's on this page to copy from");
+      session = FR.sessionFromBody(donor.body);
+      if (way === "B") {
+        headers = {};
+        for (const k of Object.keys(donor.headers)) headers[k] = /friendly-name/i.test(k) ? name : donor.headers[k];
+        if (!Object.keys(headers).some((k) => k.toLowerCase() === "content-type")) headers["Content-Type"] = "application/x-www-form-urlencoded";
+      }
+    }
+    try {
+      const body = FR.searchBody(ask.recipe, session, { query: ask.query, cursor: ask.cursor, days: ask.days, nowMs: Date.now() });
+      const res = await nativeFetch.call(window, url.href, { method: "POST", body, headers, credentials: "include" });
+      const answer = FR.readAnswer(await res.text());
+      const error = answer.listings.length ? null : answer.errors[0] || (res.ok ? "no listings in the answer" : "status " + res.status);
+      return { status: res.status, ms: now() - t0, answer, error };
+    } catch (e) {
+      return fail("the request failed: " + String(e && e.message || e).slice(0, 80));
+    }
+  }
+  async function freshAsk(ask) {
+    const tried = [];
+    const out = { reqId: ask.reqId, way: null, tried, listings: [], endCursor: null, hasNext: false, error: null };
+    if (!FR || !ask.recipe) { out.error = "no recipe"; return out; }
+    for (const way of ask.way ? [ask.way] : ["A", "A2", "B", "C"]) {
+      const r = await tryWay(way, ask);
+      tried.push({ way, status: r.status, ms: r.ms, listings: r.answer ? r.answer.listings.length : 0, error: r.error });
+      if (r.answer && r.answer.listings.length) {
+        return { ...out, way, listings: r.answer.listings, endCursor: r.answer.endCursor, hasNext: r.answer.hasNext };
+      }
+      out.error = r.error;
+    }
+    return out;
+  }
+  document.addEventListener("mplens-fresh-ask", (e) => {
+    let ask;
+    try { ask = JSON.parse(e.detail); } catch (err) { return; }
+    if (!ask || typeof ask.reqId !== "string") return;
+    freshAsk(ask).then((out) => document.dispatchEvent(new CustomEvent("mplens-fresh-answer", { detail: JSON.stringify(out) })));
+  });
 
   /* ---------- when each listing was posted ----------
    * The cards don't show it, but Facebook's data has it: every listing in the

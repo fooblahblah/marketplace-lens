@@ -61,7 +61,10 @@
     // (street motorcycles next to dirt bikes): they compete with the interests
     imageAvoid: [],
     imageThreshold: 0.5,   // hide when blockShare >= this
-    imageSimilarity: 0.9   // hide when this similar to a dismissed listing
+    imageSimilarity: 0.9,  // hide when this similar to a dismissed listing
+    // Fresh: the searches run newest first and merged (typed into Facebook's
+    // search, unlike the interest lines, which describe photos)
+    freshSearches: ["dirt bike", "mountain bike"]
   };
 
   // settings that decide whether a card is hidden; changing any of them (or
@@ -283,8 +286,10 @@
   async function loadState() {
     const [s, local] = await Promise.all([
       chrome.storage.sync.get(DEFAULTS),
-      chrome.storage.local.get(["geoCenter", "dismissed", "allowed", "ruleCache", "learnedCache"])
+      chrome.storage.local.get(["geoCenter", "dismissed", "allowed", "ruleCache", "learnedCache", "freshRecipe", "freshWay"])
     ]);
+    freshRecipe = local.freshRecipe || null;
+    freshWay = local.freshWay || null;
     settings = { ...DEFAULTS, ...s };
     const lc = local.learnedCache;
     if (lc && lc.engine === "browser" && Array.isArray(lc.list)) {     // not the old GPU server's
@@ -394,6 +399,8 @@
       return;
     }
     if (area !== "local") return;
+    if (changes.freshRecipe) freshRecipe = changes.freshRecipe.newValue || null;
+    if (changes.freshWay) freshWay = changes.freshWay.newValue || null;
     if (changes.geoCenter) {
       center = changes.geoCenter.newValue || null;
       settingsChanged();
@@ -422,6 +429,100 @@
     }
     if (rerun) fullPass();
   });
+
+  /* ---------- Fresh: searches of the extension's own ----------
+   * docs/superpowers/specs/2026-12-22-fresh-feed-design.md. page-hooks.js
+   * (the page's world) notes the shape of Facebook's search request on a
+   * search page, the "recipe" (which query, which variables; no tokens),
+   * kept here in storage.local; with it, a search can be asked from the
+   * home page, where Facebook never sends one. page-hooks.js sends it and
+   * adds the session's parameters, which never reach this script.
+   * So far only the test of that: in debug mode, one search per page load
+   * on the home page, reported under "fresh" in the debug report. */
+  let freshRecipe = null;            // { url, doc_id, variables, …, at }
+  let freshWay = null;               // where the session's parameters came from when it last worked: A, A2, B, C
+  const RECIPE_FIELDS = ["url", "doc_id", "variables", "fb_api_req_friendly_name", "fb_api_caller_class", "server_timestamps"];
+  // the search itself, whichever page of it was asked
+  const recipeSearch = (r) => {
+    try { const v = JSON.parse(r.variables); delete v.cursor; return r.doc_id + JSON.stringify(v); } catch (e) { return null; }
+  };
+  document.addEventListener("mplens-fresh-recipe", (e) => {
+    let r;
+    try { r = JSON.parse(e.detail); } catch (err) { return; }
+    if (!r || typeof r.doc_id !== "string" || typeof r.variables !== "string") return;
+    const recipe = { at: Date.now() };
+    for (const k of RECIPE_FIELDS) if (typeof r[k] === "string") recipe[k] = r[k];
+    // each "load more" of one search has the same recipe: written once
+    if (freshRecipe && recipeSearch(freshRecipe) === recipeSearch(recipe)) return;
+    freshRecipe = recipe;
+    try { chrome.storage.local.set({ freshRecipe: recipe }); } catch (err) {}
+  });
+
+  // The home page ("Today's picks"): the only place Fresh is.
+  const onHome = () => /^\/marketplace\/?$/.test(location.pathname) && !new URL(location.href).searchParams.has("query");
+
+  const FRESH_ANSWER_MS = 90000;     // page-hooks.js may wait a minute for a request of Facebook's to copy from
+  const freshWaiting = new Map();    // reqId -> resolve
+  let freshSeq = 0;
+  document.addEventListener("mplens-fresh-answer", (e) => {
+    let a;
+    try { a = JSON.parse(e.detail); } catch (err) { return; }
+    const done = a && freshWaiting.get(a.reqId);
+    if (done) done(a);
+  });
+  // One page of one search, newest first. Resolves with page-hooks.js's
+  // answer: { way, tried, listings, endCursor, hasNext, error }.
+  function askFresh({ query, cursor = null }) {
+    const none = (error) => ({ way: null, tried: [], listings: [], endCursor: null, hasNext: false, error });
+    if (!freshRecipe) return Promise.resolve(none("no recipe"));
+    const recipe = {};
+    for (const k of RECIPE_FIELDS) if (k in freshRecipe) recipe[k] = freshRecipe[k];
+    const reqId = `${Date.now()}-${++freshSeq}`;
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => finish(none("no answer")), FRESH_ANSWER_MS);
+      const finish = (a) => {
+        clearTimeout(timer);
+        freshWaiting.delete(reqId);
+        if (a.listings.length) {
+          if (a.way && a.way !== freshWay) { freshWay = a.way; try { chrome.storage.local.set({ freshWay }); } catch (err) {} }
+        } else if (cursor === null && a.error !== "no answer") {
+          // Facebook no longer takes this recipe: the next search page teaches a new one
+          freshRecipe = null; freshWay = null;
+          try { chrome.storage.local.remove(["freshRecipe", "freshWay"]); } catch (err) {}
+        }
+        resolve(a);
+      };
+      freshWaiting.set(reqId, finish);
+      document.dispatchEvent(new CustomEvent("mplens-fresh-ask", { detail: JSON.stringify({
+        reqId, recipe, query, cursor, days: settings.recency || 7, way: freshWay || null }) }));
+    });
+  }
+
+  // debug mode: does asking from the home page work at all? Once per page load.
+  const FRESH_TEST_DELAY_MS = 2000;
+  let freshTest = null, freshTestAsked = false;
+  function scheduleFreshTest() {
+    if (freshTestAsked || !settings.debug || !settings.enabled || !freshRecipe || !onHome()) return;
+    setTimeout(() => {
+      if (freshTestAsked || !settings.debug || !settings.enabled || !freshRecipe || !onHome() || document.hidden) return;
+      const query = String((settings.freshSearches || [])[0] || "").trim();
+      if (!query) return;
+      freshTestAsked = true;
+      askFresh({ query }).then((a) => {
+        const times = a.listings.map((l) => l.t).filter((t) => t != null);
+        let ordered = 0;
+        for (let i = 1; i < times.length; i++) if (times[i] <= times[i - 1]) ordered++;
+        const hours = (t) => Math.round((Date.now() / 1000 - t) / 360) / 10;
+        freshTest = { query, tried: a.tried, listings: a.listings.length, error: a.error,
+                      newestFirst: times.length > 1 ? `${ordered}/${times.length - 1}` : null,
+                      ages: times.length ? [hours(times[0]), hours(times[times.length - 1])] : null };
+      });
+    }, FRESH_TEST_DELAY_MS);
+  }
+  function freshReport() {
+    return { recipe: freshRecipe && { ageMinutes: Math.round((Date.now() - freshRecipe.at) / 60000), query: freshRecipe.fb_api_req_friendly_name },
+             way: freshWay, test: freshTest };
+  }
 
   function settingsChanged() {
     refreshSig();
@@ -2296,7 +2397,7 @@
                                       batches: probe.batches.slice(-25), net: probe.net.slice(-40),
                                       markerFires: probe.recentFires.slice(-30).map((f) => ({ t: f.t, sy: f.sy, tag: f.target && f.target.tag, h: f.target && f.target.h })) },
                      layout: compactInfo && { why: compactInfo.why, groups: compactInfo.groups.length, ...layoutHealth },
-                     idle: idleReport(probe), decisions: decisionsReport() });
+                     idle: idleReport(probe), decisions: decisionsReport(), fresh: freshReport() });
     }
   });
 
@@ -2407,7 +2508,7 @@
     if (location.href !== lastHref) {             // FB SPA navigation
       lastHref = location.href;
       syncAway();
-      if (ready) { reconcileUrl(); syncImageRulesForPage(); }
+      if (ready) { reconcileUrl(); syncImageRulesForPage(); scheduleFreshTest(); }
     }
     if (!ready) return;
 
@@ -2600,6 +2701,7 @@
     syncRootClasses();
     reconcileUrl();
     fullPass();
+    scheduleFreshTest();
     onDomReady(() => { ensureUI(); scheduleBadge(); });
   }
 
