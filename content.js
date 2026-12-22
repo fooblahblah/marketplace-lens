@@ -2254,7 +2254,7 @@
                  block: r && r.blockShare ? r.blockShare : undefined,
                  state: (a.dataset.mplens || "?") + (a.dataset.mplensWhy ? " " + a.dataset.mplensWhy : "") });
     }
-    return { judge: settings.interestJudge, threshold: settings.imageThreshold, titleVeto: TITLE_VETO,
+    return { judge: settings.interestJudge, threshold: settings.imageThreshold, titleVeto: { gpu: TITLE_VETO, int8: TITLE_VETO_INT8 },
              interests: interestsApply() ? (settings.imageInterests || []).length : 0,
              notThese: interestsApply() ? (settings.imageAvoid || []).length : 0, listings: out };
   }
