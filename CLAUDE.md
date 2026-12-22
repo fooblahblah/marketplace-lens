@@ -127,6 +127,13 @@ the features; this file is the working context.
   whole chain); `lab/fetch-photos.py` downloads Commons test photos to
   `lab/photos/` (gitignored).
 
+- Settings are open in two places at once: the toolbar popup and the panel
+  on the Marketplace page (the same popup.html in an iframe, loaded with the
+  page). A save writes only the fields changed in that copy (`known`), each
+  copy shows changes from the other at once (`fill`, except the box being
+  typed in), and a pending save is flushed on leaving the box or closing.
+  Saving every field from a copy opened earlier put back an interest deleted
+  in the other (Dec 22 2026, `test/settings-sync.test.mjs`).
 - Sorting is Facebook's own "Sort by" alone: the extension never writes or
   removes `sortBy` (its "Sort newest first" setting, and 1.2.5's removal of
   newest-first from new searches, fought the choice made in Facebook's menu;

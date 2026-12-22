@@ -81,8 +81,29 @@ function textToList(text) {
     .filter(Boolean);
 }
 
+// What's saved, as this page last saw it. The settings are open in two
+// places at once (the toolbar popup and the panel on the Marketplace page,
+// which stays loaded with the page), so a save writes only what was changed
+// here: writing every field from a page opened earlier put back an interest
+// that had been deleted in the other one.
+let known = {};
+// the form shows `s`, except the box you're typing in (skip)
+function fill(s, skip) {
+  const put = (k, set) => { if ($(k) !== skip) set($(k)); };
+  LIST_FIELDS.forEach((k) => put(k, (el) => (el.value = listToText(s[k]))));
+  BOOL_FIELDS.forEach((k) => put(k, (el) => (el.checked = !!s[k])));
+  NUM_FIELDS.forEach((k) => put(k, (el) => (el.value = s[k] == null ? "" : s[k])));
+  SELECT_FIELDS.forEach((k) => put(k, (el) => (el.value = String(s[k] ?? 0))));
+  CHOICE_FIELDS.forEach((k) => put(k, (el) => (el.value = s[k] ?? DEFAULTS[k])));
+  const cats = s.imageCategories || DEFAULTS.imageCategories;
+  document.querySelectorAll("[data-image-cat]").forEach((el) => (el.checked = cats.includes(el.dataset.imageCat)));
+  LINE_FIELDS.forEach((k) => put(k, (el) => (el.value = (s[k] || []).join("\n"))));
+  syncRadiusBody();
+  syncImageBody();
+}
 function load() {
   chrome.storage.sync.get(DEFAULTS, (s) => {
+    known = JSON.parse(JSON.stringify(s));
     LIST_FIELDS.forEach((k) => ($(k).value = listToText(s[k])));
     BOOL_FIELDS.forEach((k) => ($(k).checked = !!s[k]));
     NUM_FIELDS.forEach((k) => ($(k).value = s[k] == null ? "" : s[k]));
@@ -129,13 +150,47 @@ function flashSaved() {
 }
 
 function save() {
-  chrome.storage.sync.set(collect(), flashSaved);
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  const out = collect(), changed = {};
+  for (const [k, v] of Object.entries(out)) {
+    if (JSON.stringify(v) !== JSON.stringify(known[k])) changed[k] = v;
+  }
+  if (!Object.keys(changed).length) return;
+  Object.assign(known, JSON.parse(JSON.stringify(changed)));
+  chrome.storage.sync.set(changed, flashSaved);
 }
+
+// settings changed elsewhere (the other copy of these settings, or the
+// page's on/off switch): shown here at once, from the change itself (a form
+// still showing the old values for a moment would count them as changed
+// here, and save them back). The box you're typing in is left alone; its
+// own save writes only what you changed.
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== "sync") return;
+  let fresh = false;
+  for (const [k, c] of Object.entries(changes)) {
+    if (JSON.stringify(c.newValue) !== JSON.stringify(known[k])) fresh = true;
+    known[k] = c.newValue === undefined ? DEFAULTS[k] : JSON.parse(JSON.stringify(c.newValue));
+  }
+  if (!fresh) return;
+  const a = document.activeElement;
+  const typing = a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.type !== "checkbox" ? a : null;
+  fill({ ...DEFAULTS, ...known }, typing);
+});
 
 function scheduleSave() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(save, 350);
 }
+// a save still waiting for you to stop typing happens at once when you leave
+// the box, switch away or close the settings (closing the popup ended its
+// timer, so an edit made just before was lost; a background tab's timers are
+// also held back)
+function flushSave() { if (saveTimer) save(); }
+document.addEventListener("focusout", flushSave);
+document.addEventListener("visibilitychange", () => { if (document.hidden) flushSave(); });
+addEventListener("pagehide", flushSave);
 
 document.addEventListener("DOMContentLoaded", () => {
   load();
@@ -368,8 +423,22 @@ const SERVICE_HINTS = {
   "slow": "this computer may be busy"
 };
 
+// The text model (reads listing titles for interests, and descriptions you
+// type): its own status, as it's a separate, bigger download
+function textPart(r) {
+  const t = r.text;
+  if (!t) return "";
+  if (t.state === "ready") return `text model ready (${t.on})`;
+  if (t.state === "loading") return t.progress ? `text model downloading: ${t.progress}% of ${t.size} (only the first time)` : "text model loading…";
+  if (t.state === "failed") return `text model failed to load: ${t.error}`;
+  return `text model not loaded yet (${t.size} the first time; click Test)`;
+}
+const healthLine = (r) => `✓ ${r.device} · ${r.cached} photos cached · ${r.usableExamples} dismissed examples · ${textPart(r)}`;
+
 // On opening the popup: if the filter is on, say whether the service works,
-// without asking Chrome for anything (that needs a click on Test)
+// without asking Chrome for anything (that needs a click on Test); while the
+// text model downloads, keep the line up to date
+let quietPoll = null;
 function quietImageCheck() {
   chrome.storage.sync.get({ imageFilter: false }, (s) => {
     if (!s.imageFilter) return;
@@ -377,28 +446,34 @@ function quietImageCheck() {
       if (chrome.runtime.lastError || !r) return;
       if (r.error) setImageStatus(`⚠ not working: ${r.error}` + (SERVICE_HINTS[r.code] ? ` (${SERVICE_HINTS[r.code]})` : ""), "err");
       else if (r.state === "loading") setImageStatus(`loading the image model: ${r.progress}%…`);
-      else if (r.state !== "ready") setImageStatus(`${r.device} · the model loads when Marketplace needs it (or click Test)`);
+      else if (r.state !== "ready") setImageStatus(`${r.device} · the model loads when Marketplace needs it (or click Test) · ${textPart(r)}`);
       else setImageStatus(healthLine(r), "ok");
+      clearTimeout(quietPoll);
+      if (!testPoll && (r.state === "loading" || (r.text && r.text.state === "loading"))) quietPoll = setTimeout(quietImageCheck, 1500);
     });
   });
 }
-
-const healthLine = (r) => `✓ ${r.device} · ${r.cached} photos cached · ${r.usableExamples} dismissed examples`;
 
 let testPoll = null;
 function testImageService() {
   setImageStatus("loading the image model…");
   clearTimeout(testPoll);
+  clearTimeout(quietPoll);
   const ask = () => {
-    chrome.runtime.sendMessage({ type: "imageHealth", load: true }, (r) => {
+    // load both models: the image model, and the text model for titles
+    chrome.runtime.sendMessage({ type: "imageHealth", load: true, text: true }, (r) => {
+      testPoll = null;
       if (chrome.runtime.lastError || !r) setImageStatus("no answer from the extension", "err");
       else if (r.error) setImageStatus("can't use it: " + r.error + (SERVICE_HINTS[r.code] ? ` (${SERVICE_HINTS[r.code]})` : ""), "err");
       else if (r.state !== "ready") {
         // first time: a 372 MB download; afterwards a few seconds from the cache
-        setImageStatus(r.progress ? `downloading the image model: ${r.progress}% of 372 MB (only the first time)…`
-                                  : "loading the image model…");
+        setImageStatus((r.progress ? `downloading the image model: ${r.progress}% of 372 MB (only the first time)…`
+                                   : "loading the image model…") + ` · ${textPart(r)}`);
         testPoll = setTimeout(ask, 1000);
-      } else setImageStatus(healthLine(r), "ok");
+      } else {
+        setImageStatus(healthLine(r), r.text && r.text.state === "failed" ? "err" : "ok");
+        if (r.text && r.text.state === "loading") testPoll = setTimeout(ask, 1000);
+      }
     });
   };
   setTimeout(ask, 400);           // let the setting's save land first

@@ -273,7 +273,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return relay(imageCall("titles", { titles: msg.titles || [], interests: msg.interests || [], prefix: msg.prefix || "" }), sendResponse);
   }
   if (msg.type === "imageHealth") {
-    return relay(imageCall("health", { load: !!msg.load }), sendResponse);
+    return relay(imageCall("health", { load: !!msg.load, text: !!msg.text }), sendResponse);
   }
   if (msg.type === "geocodePlace") {
     cachedGeocodePlace(msg.place).then(sendResponse);

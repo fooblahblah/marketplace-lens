@@ -167,7 +167,7 @@ async function rememberPhotos(entries) {
 
 /* ---------- models ---------- */
 let vision = null, visionLoading = null, visionFailed = null, gpu = null, device = null;
-let text = null, textLoading = null;
+let text = null, textLoading = null, textFailed = null;
 const progress = { vision: new Map(), text: new Map() };   // file -> {loaded, total}
 
 function onProgress(which) {
@@ -179,9 +179,11 @@ function onProgress(which) {
     }
   };
 }
+// download progress of a model: its big files only (the tokenizer's small
+// files finished first and showed "100%" before the model itself started)
 function percent(which) {
   let loaded = 0, total = 0;
-  for (const f of progress[which].values()) { loaded += f.loaded; total += f.total; }
+  for (const f of progress[which].values()) if (f.total >= 5e6) { loaded += f.loaded; total += f.total; }
   return total ? Math.floor((100 * loaded) / total) : 0;
 }
 
@@ -260,9 +262,11 @@ function loadText() {
       textChoice === "gpu" ? { device: "webgpu", dtype: "fp32", progress_callback: onProgress("text") }
                            : { device: "wasm", dtype: "int8", progress_callback: onProgress("text") });
     text = { tokenizer, model };
+    textFailed = null;
     return text;
   })().catch((e) => {
     textLoading = null;
+    textFailed = String((e && e.message) || e);
     throw new EngineError("error", "the text model didn't load: " + (e.message || e));
   });
   return textLoading;
@@ -737,10 +741,11 @@ async function learned({ prompts = [], interests = [], threshold = 0.5 }) {
 }
 
 // load: start loading the image model (the popup's Test button) without waiting
-async function health({ load = false } = {}, forced) {
+async function health({ load = false, text: wantText = false } = {}, forced) {
   await loadShipped();
   await openStore();
   if (load && !vision) loadVision(forced).catch(() => {});
+  if (wantText && !text && !textLoading) loadText().catch(() => {});
   let state = vision ? "ready" : visionLoading ? "loading" : "idle";
   let problem = visionFailed;
   if (problem) state = "failed";
@@ -757,6 +762,10 @@ async function health({ load = false } = {}, forced) {
     ok: !problem, state, error: problem ? problem.message : undefined, code: problem ? problem.code : undefined,
     restart: problem ? problem.restart : undefined,
     progress: percent("vision"), textModel: text ? "ready" : textLoading ? `loading ${percent("text")}%` : "not needed yet",
+    // the text model (interests' titles, typed descriptions), for the settings
+    text: { state: text ? "ready" : textLoading ? "loading" : textFailed ? "failed" : "idle",
+            progress: percent("text"), size: TEXT_MB(), on: textChoice === "gpu" ? "graphics chip" : "processor",
+            error: textFailed || undefined },
     model: "SigLIP 2 base + adapter (in this browser)",
     device: device === "wasm" ? "cpu (wasm)" : gpu ? `webgpu · ${[gpu.vendor, gpu.architecture].filter(Boolean).join(" ")}` : "no webgpu",
     cached: photos.size, examples: examples.size, usableExamples: blockExamples().length,

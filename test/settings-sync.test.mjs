@@ -1,0 +1,49 @@
+// The settings are open in two places at once (the toolbar popup and the
+// panel on the Marketplace page). An interest deleted in one must stay
+// deleted when something else is changed in the other, which was opened
+// earlier and still showed it (it saved every field, so the line came back);
+// and the other copy shows the change.
+//   node test/settings-sync.test.mjs [extension dir]
+import { resolve } from "node:path";
+import { launch, sleep } from "./cdp.mjs";
+
+const ext = resolve(process.argv[2] || resolve(import.meta.dirname, ".."));
+const b = await launch({ extension: ext });
+let ok = true;
+const check = (cond, msg) => { console.log(`${cond ? "PASS" : "FAIL"}: ${msg}`); if (!cond) ok = false; };
+const LINE = "a photo of a toyota land cruiser";
+try {
+  const url = `chrome-extension://${b.extId}/popup.html`;
+  const a = await b.open(url);
+  await sleep(600);
+  await b.ev(`chrome.storage.sync.set({ imageInterests: ["a photo of a dirt bike or motorcycle", ${JSON.stringify(LINE)}] })`, a.sessionId);
+  const other = await b.open(url);                // opened now: shows the Land Cruiser line
+  await sleep(800);
+  await b.send("Page.reload", {}, a.sessionId);
+  await sleep(800);
+  check((await b.ev(`document.getElementById("imageInterests").value`, other.sessionId)).includes(LINE), "both copies show the line");
+
+  // delete it in one copy (typing in the box, in front, as you would)
+  await b.send("Page.bringToFront", {}, a.sessionId);
+  await b.ev(`(() => { const t = document.getElementById("imageInterests"); t.focus();
+    t.value = "a photo of a dirt bike or motorcycle"; t.dispatchEvent(new Event("input", { bubbles: true })); t.blur(); })()`, a.sessionId);
+  await sleep(800);
+  // change something else in the copy opened earlier
+  await b.send("Page.bringToFront", {}, other.sessionId);
+  await b.ev(`document.getElementById("showDates").click()`, other.sessionId);
+  let saved;
+  for (let i = 0; i < 15; i++) {                 // the synced storage can take a moment
+    await sleep(200);
+    saved = await b.ev(`new Promise((r) => chrome.storage.sync.get({ imageInterests: [], showDates: true }, r))`, a.sessionId);
+    if (saved.showDates === false) break;
+  }
+  check(!saved.imageInterests.includes(LINE), `the deleted line stays deleted (${JSON.stringify(saved.imageInterests)})`);
+  check(saved.showDates === false, "the other copy's change was saved");
+  check(!(await b.ev(`document.getElementById("imageInterests").value`, other.sessionId)).includes(LINE), "the other copy shows the deletion");
+} catch (e) {
+  console.error("FAILED:", e.message);
+  ok = false;
+} finally {
+  b.kill();
+}
+process.exit(ok ? 0 : 1);
