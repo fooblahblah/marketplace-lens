@@ -91,7 +91,8 @@ the features; this file is the working context.
   (`/marketplace`, `/marketplace/`, no `query`) a switch `My picks | Today's
   picks` above Facebook's grid (storage.local `picksOn`). My picks asks
   Facebook one search per line of `mySearches`, all at once, in Facebook's
-  "Suggested" order (first page only: ~15 on-topic listings a word), pools
+  "Suggested" order (the first page; **Show more** asks each search's next
+  page, on a click), pools
   them (one entry per id; nothing handed out until all have answered or 4 s)
   and draws them newest first in its own grid (`#mplens-picks`). The owner
   chose this over the date-sorted "Fresh" view after the measurements below;
@@ -102,8 +103,9 @@ the features; this file is the working context.
     storage.local `freshRecipe`; it holds the search area, so it never goes
     in a report). `content.js` `askFresh` → event `mplens-fresh-ask` →
     `page-hooks.js` builds the body (`fresh-request.js`: query, no cursor,
-    sort removed for "Suggested", day list = `recency` days or 7, price
-    bounds and category cleared) and sends it with the session's parameters,
+    sort removed for "Suggested"; day list = `recency` days, and with
+    none set: none for "Suggested", 7 for newest first; price bounds and
+    category cleared) and sends it with the session's parameters,
     which never leave that script: way **B** copies them (and the headers)
     from Facebook's latest GraphQL request on the page, waiting for one
     until 5 s after the page has loaded (asked as the page opens, it gave
@@ -158,7 +160,16 @@ the features; this file is the working context.
     are `display: none`. The marker must be hidden itself: outside the rows'
     parent it sat below My picks' grid, came into range at the end of the
     page and Facebook loaded for ever (mock: 3 → 40 requests).
-    `pauseFeed` stops `moveLoadMarker` drawing it closer. None of this
+    `pauseFeed` stops `moveLoadMarker` drawing it closer.
+    `#mplens-picks` goes first in the feed's column (`place`, `columnOf`:
+    from a row up to the highest ancestor that isn't past `role="main"`,
+    doesn't take in navigation or a search box, and isn't much wider than
+    the rows), and while My picks shows everything else in that column is
+    hidden (`.mplens-fb-feed > :not(#mplens-picks)`). Placed next to the
+    rows' common parent, as first built, Facebook's "Today's picks"
+    heading and its loading tiles stayed below the cards on the real page
+    (owner's screenshot, Dec 22 2026). The debug report's `picks.place`
+    says how the column was found (no text of the page). None of this
     unless `#mplens-picks` is in the page: it is placed by Facebook's rows
     (`place`, told of each new row after the row has its class), and a
     feed drawn late as one container once left the page blank.
@@ -387,9 +398,14 @@ also saves a structure report to `chrome.storage.local` (`debugReport`).
   `lab/fresh-home-probe.js`, then a debug-mode test build):
   - Asking from the home page works (way B; 0.5-3.3 s a request; requests
     sent together take as long as one).
-  - "Suggested" (no `commerce_search_sort_by`): 15 listings a search, all on
-    topic ("dirt bike": 15 dirt bikes, 7 h to 9 days old, in no order of
-    age); the second page came back empty.
+  - "Suggested" (no `commerce_search_sort_by`) with a day list of 8 days:
+    15 listings a search, all on topic ("dirt bike": 15 dirt bikes, 7 h to
+    9 days old, in no order of age); the second page came back empty. The
+    first My picks showed 28 + 2 hidden = 2 × 15 for two words, "fewer
+    than I expected". So "Suggested" is now asked without a day list
+    unless "Listed within" is set. Not yet known from the real page: how
+    many it gives then, and whether its next page works (`picks.searches`:
+    `listings`, `hasNext`, `morePages`).
   - Newest first (`CREATION_TIME_DESCEND`): ~100 results (~17 h for "dirt
     bike"), ~40% on topic by title, then pages of unrelated brand-new
     listings (a listing ≥ 1 h newer than the one before marks the start).
@@ -404,9 +420,8 @@ also saves a structure report to `chrome.storage.local` (`debugReport`).
 ## Open ideas (not started)
 - Fresh: newest-first searches merged by date as a third tab next to My
   picks (the spec's Design; price bands reach past the ~100-result cap).
-- Reading "Suggested" past its first 15 listings (Facebook's own search page
-  does; the debug report's `picks.searches[].hasNext` says whether Facebook
-  offers a next page).
+- If "Suggested" still stops at 15 a search without a date limit: price
+  bands (each gave newest-first another page's worth) or more search words.
 - fp16 only if a later ONNX Runtime / model export computes it correctly
   (startup self-check against a fixed test image); it would mainly halve the
   download, since fp32 is already fast enough.

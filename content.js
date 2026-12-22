@@ -500,7 +500,11 @@
       };
       freshWaiting.set(reqId, finish);
       document.dispatchEvent(new CustomEvent("mplens-fresh-ask", { detail: JSON.stringify({
-        reqId, recipe, query, cursor, sort, price, days: settings.recency || 7, way: freshWay || null }) }));
+        reqId, recipe, query, cursor, sort, price, way: freshWay || null,
+        // "Suggested" with a date limit gave 15 listings a search and no
+        // second page (Dec 22 2026): the limit goes only when the owner set
+        // one ("Listed within"). Newest first always has one.
+        days: settings.recency || (sort === "suggested" ? null : 7) }) }));
     });
   }
 

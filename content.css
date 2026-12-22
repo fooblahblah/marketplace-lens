@@ -386,9 +386,9 @@ html .mplens-ghost.mplens-filler > * { visibility: hidden !important; }
  * drawn never comes into range, so Facebook stops loading. */
 html.mplens-picks-on.mplens-picks-ready .mplens-row,
 html.mplens-picks-on.mplens-picks-ready [data-mplens-sentinel],
-html.mplens-picks-on.mplens-picks-ready .mplens-fb-feed { display: none !important; }
+html.mplens-picks-on.mplens-picks-ready .mplens-fb-feed > :not(#mplens-picks) { display: none !important; }
 #mplens-picks {
-  display: block; box-sizing: border-box; width: 100%; flex: 0 0 100%; padding: 8px 4px 16px;
+  display: block; box-sizing: border-box; width: 100%; flex: none; padding: 8px 4px 16px;
   font: 400 15px/20px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   color: var(--primary-text, #050505);
 }
@@ -426,12 +426,15 @@ html:not(.mplens-picks-on) .mplens-picks-status, html:not(.mplens-picks-on) .mpl
 /* only on screen (picks.js): the animation restyles every frame */
 .mplens-pick-wait.mplens-pick-live { animation: mplens-shimmer 1.6s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .mplens-pick-wait.mplens-pick-live { animation: none; } }
-.mplens-picks-again {
+.mplens-picks-again, .mplens-picks-more {
   all: unset; box-sizing: border-box; flex: none; padding: 6px 14px; border-radius: 6px; cursor: pointer;
   font-family: inherit; font-weight: 600; font-size: 14px; line-height: 20px;
   color: var(--primary-text, #050505); background: var(--secondary-button-background, rgba(128, 128, 128, 0.16));
 }
-.mplens-picks-again[hidden] { display: none; }
+.mplens-picks-again[hidden], .mplens-picks-more[hidden] { display: none; }
+.mplens-picks-more { display: block; width: fit-content; margin: 16px auto 0; }
+.mplens-picks-more:disabled { opacity: 0.5; cursor: default; }
+.mplens-picks-more:focus-visible { outline: 2px solid var(--accent, #1877f2); }
 .mplens-picks-again:disabled { opacity: 0.5; cursor: default; }
 .mplens-picks-again:focus-visible { outline: 2px solid var(--accent, #1877f2); }
 /* × as on Facebook's cards: appears when the card is pointed at */

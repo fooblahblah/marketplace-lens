@@ -57,8 +57,8 @@ try {
   let sent = server.searches.slice(before);
   check(sent.length === 2 && sentSince(before) === "dirt bike, mountain bike" && sent.every((x) => x.sort === null && x.cursor === null && x.hasToken),
         `one request a search word, in Facebook's Suggested order, first page (${JSON.stringify(sent.map((x) => [x.query, x.sort, x.cursor]))})`);
-  check(sent.every((x) => x.priceMax === 214748364700 && x.priceMin === 0 && JSON.stringify(x.category) === "[]" && String(x.days).split(";").length === 8),
-        "without the taught search's price cap and category; 8 day numbers");
+  check(sent.every((x) => x.priceMax === 214748364700 && x.priceMin === 0 && JSON.stringify(x.category) === "[]" && x.days === null),
+        "without the taught search's price cap, category and date limit");
   check((await selected(page)) === "My picks" && !(await fbShown(page)) &&
         (await b.ev(`getComputedStyle(document.querySelector(".mplens-row")).display`, page.sessionId)) === "none", "Facebook's grid is hidden");
   const card = await b.ev(`(() => { const c = document.querySelector('#mplens-picks .mplens-pick[data-id="1001"]');

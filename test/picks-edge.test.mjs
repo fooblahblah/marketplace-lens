@@ -157,6 +157,64 @@ try {
   await close(page);
   await store("sync", { mySearches: ["dirt bike", "mountain bike"] });
 
+  // --- the rest of Facebook's page: the heading and loading tiles of its
+  //     feed go with it; the rail and the top bar stay; My picks sits in the
+  //     feed's own column ---
+  for (const frame of ["1", "plain"]) {
+    page = await b.open(HOME + "&frame=" + frame);
+    await sleep(4000);
+    const look = () => b.ev(`(() => { const q = (s) => document.querySelector(s), vis = (s) => !!q(s) && q(s).checkVisibility(), box = (s) => q(s).getBoundingClientRect();
+      return { head: vis("#fbhead"), skel: vis("#skel"), rail: vis("#rail"), bar: vis("#bar"), fbCard: vis('a[href*="/marketplace/item/8001"]'),
+               left: Math.round(box("#mplens-picks").left), railRight: Math.round(box("#rail").right), bottom: Math.round(box("#mplens-picks").bottom), headTop: Math.round(box("#fbhead").top),
+               cards: document.querySelectorAll("#mplens-picks .mplens-pick").length }; })()`, page.sessionId);
+    let seen = await look();
+    check(seen.cards === 29 && !seen.head && !seen.skel && !seen.fbCard && seen.rail && seen.bar && seen.left >= seen.railRight,
+          `page with a rail, a heading and loading tiles (${frame === "1" ? "marked as navigation" : "nothing marked"}): only the feed's column is replaced (${JSON.stringify(seen)})`);
+    await b.ev(`[...document.querySelectorAll("#mplens-picks [role=tab]")].find((t) => t.textContent === "Today's picks").click()`, page.sessionId);
+    await sleep(800);
+    seen = await look();
+    check(seen.head && seen.skel && seen.fbCard && seen.rail && seen.left >= seen.railRight && seen.bottom <= seen.headTop,
+          `…and Today's picks is whole again, the switch above its heading (${JSON.stringify(seen)})`);
+    await b.ev(`[...document.querySelectorAll("#mplens-picks [role=tab]")].find((t) => t.textContent === "My picks").click()`, page.sessionId);
+    await sleep(500);
+    await close(page);
+  }
+
+  // --- no date limit is sent unless "Listed within" is set ---
+  before = server.searches.length;
+  page = await b.open(HOME);
+  await sleep(3000);
+  check(server.searches.length === before + 2 && server.searches.slice(before).every((x) => x.days === null && x.sort === null),
+        `"Listed within" off: the searches carry no date limit (${JSON.stringify(server.searches.slice(before).map((x) => x.days))})`);
+  await close(page);
+  await store("sync", { recency: 3 });
+  before = server.searches.length;
+  page = await b.open(HOME);
+  await sleep(3000);
+  check(server.searches.length === before + 2 && server.searches.slice(before).every((x) => String(x.days).split(";").length === 4),
+        `"Listed within" 3 days: that limit goes with them (${JSON.stringify(server.searches.slice(before).map((x) => x.days))})`);
+  await close(page);
+  await store("sync", { recency: 0 });
+
+  // --- Show more: the next page of each search that has one, on a click ---
+  await store("sync", { mySearches: ["deep bike", "dirt bike"] });
+  before = server.searches.length;
+  page = await b.open(HOME);
+  await sleep(4000);
+  const first = await ids(page);
+  const moreBtn = () => b.ev(`(() => { const x = document.querySelector("#mplens-picks .mplens-picks-more"); return !!x && x.checkVisibility(); })()`, page.sessionId);
+  check(first.length === 39 && server.searches.length === before + 2 && (await moreBtn()), `a search with more pages: its first 24 with the other's 15, and a Show more button (${first.length} cards)`);
+  await sleep(3000);
+  check(server.searches.length === before + 2, "no further page is asked without a click");
+  await b.ev(`document.querySelector("#mplens-picks .mplens-picks-more").click()`, page.sessionId);
+  await sleep(2500);
+  got = await ids(page);
+  const sent = server.searches.slice(before + 2);
+  check(got.length === 55 && got.slice(0, 39).join() === first.join() && sent.length === 1 && sent[0].query === "deep bike" && sent[0].cursor === "p1" && !(await moreBtn()),
+        `Show more: one request for the search that has a next page, 16 more cards after the others, then no button (${got.length} cards; ${JSON.stringify(sent.map((x) => [x.query, x.cursor]))})`);
+  await close(page);
+  await store("sync", { mySearches: ["dirt bike", "mountain bike"] });
+
   // --- a page slow to load makes its first request late: the search waits for it ---
   before = server.searches.length;
   page = await b.open(HOME + "&slowLoad=4000&feedAt=7500");

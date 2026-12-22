@@ -47,7 +47,11 @@ const far = [
 // test/picks-engine.test.mjs: real photos from lab/photos (served by the mock photo host)
 const photoBike = ["dirtbike-00", "dirtbike-01", "mtb-00", "mtb-01", "sofa-00", "dog-00"]
   .map((f, i) => mk(7201 + i, "Thing " + (i + 1), 1000 + i * 1000, { photo: PHOTO(f) }));
-export const FIXTURES = { "dirt bike": dirt, "mountain bike": mountain, "ktm": ktm, "dirt bike $": dirtDear,
+// a search Facebook gives more than one page of in its "Suggested" order
+// (asked without a date limit): 40 listings, 1 hour to 40 days old
+const deep = Array.from({ length: 40 }, (_, i) => mk(7201 + i, `Deep bike ${i + 1}`, 3600 + i * 88000));
+const PAGED = new Set(["deep bike"]);
+export const FIXTURES = { "dirt bike": dirt, "deep bike": deep, "mountain bike": mountain, "ktm": ktm, "dirt bike $": dirtDear,
                           "emoto": emoto, "slow bike": slow, "odd bike": odd, "far bike": far, "photo bike": photoBike, "nothing": [] };
 // how long the mock waits before answering a search
 export const SEARCH_DELAY_MS = { "slow bike": 6000 };
@@ -79,13 +83,18 @@ export function describeSearch(params) {
 
 export function searchAnswer(params) {
   if (params.get("fb_dtsg") !== TOKEN || params.get("doc_id") !== DOC_ID) return ERROR;
-  const { query, cursor, sort, priceMin } = describeSearch(params);
+  const { query, cursor, sort, priceMin, days } = describeSearch(params);
   if (query === "broken bike") return ERROR;
   const m = /^p(\d+)$/.exec(cursor || "");
   const page = m ? Number(m[1]) : 0;
   const nowS = Math.round(Date.now() / 1000);
   // Facebook's own "Suggested" order (no sort asked): 15 listings in no
   // order of age, and nothing after them
+  if (sort == null && PAGED.has(query) && days == null) {
+    const all = FIXTURES[query], edges = all.slice(page * PAGE, (page + 1) * PAGE).reverse().map((f) => ({ node: { listing: fbListing(f, nowS) } }));
+    const more = (page + 1) * PAGE < all.length;
+    return JSON.stringify({ data: { marketplace_search: { feed_units: { edges, page_info: { end_cursor: more ? "p" + (page + 1) : null, has_next_page: more } } } } });
+  }
   if (sort == null) {
     const edges = page ? [] : (FIXTURES[query] || []).slice(0, 15).reverse().map((f) => ({ node: { listing: fbListing(f, nowS) } }));
     return JSON.stringify({ data: { marketplace_search: { feed_units: { edges, page_info: { end_cursor: null, has_next_page: false } } } } });

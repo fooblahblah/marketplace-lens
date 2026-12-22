@@ -21,7 +21,7 @@ While the strict radius is geocoding cities, the pill spins and reads **"filteri
 
 Facebook's "Today's picks" loads about a dozen mostly unrelated listings every few seconds. **My picks** is a second view of Marketplace's home page, picked with the switch the extension adds above the listings: `My picks | Today's picks` (your choice is remembered).
 
-- It runs each of your **My searches** (settings → My picks; one per line, e.g. `dirt bike`, `mountain bike`, `ktm 300`) as a Facebook search, all at once, and shows the results together: about 15 listings per search, newest first. The answers take a second or two; with the image filter on, the photos are then checked before anything is drawn. Up to 8 searches are used.
+- It runs each of your **My searches** (settings → My picks; one per line, e.g. `dirt bike`, `mountain bike`, `ktm 300`) as a Facebook search, all at once, and shows the results together, newest first. **Show more** at the end asks Facebook for each search's next page. If "Listed within" is set, only listings that recent are asked for. The answers take a second or two; with the image filter on, the photos are then checked before anything is drawn. Up to 8 searches are used.
 - Every filter applies before a listing is drawn, including the image filter and your interests, so nothing appears and then vanishes. What was left out is in the pill's "hidden" list, with the reason and a Show button.
 - Listings posted since you last looked sit above a "New since …" line, and the pill counts them.
 - × dismisses a listing as on Facebook's grid. A click opens the listing in a new tab.

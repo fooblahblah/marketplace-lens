@@ -245,6 +245,11 @@ first, Fresh afterwards as another tab on the same grid.**
   - A listing whose photo can't be checked (filter not working) or whose
     title can't be read yet is drawn after 10 s anyway; the first kind is
     counted in "weren't checked".
+  - After the owner's first look (28 listings for two words; Facebook's
+    heading and loading tiles left below the cards): "Suggested" is asked
+    without a date limit unless "Listed within" is set; a Show more button
+    asks each search's next page; My picks goes first in the feed's own
+    column, and everything else in that column is hidden while it shows.
   - After a review of the first build: at most 8 search words are asked;
     nothing is judged or sent away from the home page (a run cut short is
     asked again on return); a refusal by Facebook forgets the recipe, not

@@ -10,14 +10,33 @@
      added (window.feedLoads counts them, at most 40). &oneRow=<ms>: the
      feed is drawn that long after loading, as one row of ten cards.
      &feedAt=<ms>: when the page's own request is sent (default 1000).
-     &slowLoad=<ms>: the page's load event comes that late. -->
+     &slowLoad=<ms>: the page's load event comes that late.
+     &frame=1: the feed sits in a page like Facebook's: a top bar with a
+     search box, a rail of links at the left, and in the main column a
+     heading above the feed and loading tiles below it. &frame=plain: the
+     same with nothing marked as navigation (no roles, no search box). -->
 <html><head><meta charset="utf-8"><style>
 body { margin: 0; font: 14px sans-serif } #feed { width: 1282px }
 .row { display: flex; flex-wrap: wrap; margin: -4px }
 .c { flex: 1 1 0px; min-width: 242px; max-width: 381px; padding: 0 4px; display: flex; flex-direction: column }
 .c .img { height: 300px; background: #ccc } .c a > div { display: block }
+#page { display: flex } #rail { flex: none; width: 300px; min-height: 400px } #col { flex: 1 1 0; min-width: 0; padding: 0 16px }
+.framed #feed { width: auto } #skel div { height: 200px; background: #888; margin: 8px 0 }
 </style></head><body><div id="feed"></div>
 <script>
+{
+  const frame = new URLSearchParams(location.search).get("frame");
+  if (frame) {
+    document.body.className = "framed";
+    const feed = document.getElementById("feed");
+    const plain = frame === "plain";
+    document.body.insertAdjacentHTML("afterbegin",
+      `<div id="bar"${plain ? "" : ' role="banner"'}>${plain ? "Marketplace" : '<input placeholder="Search Marketplace">'}</div>
+       <div id="page"><div id="rail"${plain ? "" : ' role="navigation"'}><a href="/marketplace/">Browse all</a></div>
+       <div id="col"><div id="inner"><div id="fbhead"><h2>Today's picks</h2></div><div id="skel"><div></div><div></div></div></div></div></div>`);
+    document.getElementById("fbhead").after(feed);
+  }
+}
 if (!new URLSearchParams(location.search).has("noRequire")) {
   const modules = { DTSGInitialData: { token: "TESTTOKEN" }, LSD: { token: "LSDTOKEN" }, CurrentUserInitialData: { USER_ID: "1" },
                     SiteData: { client_revision: 9, __spin_r: 9, __spin_b: "trunk", __spin_t: 5, hsi: "77", haste_session: "h.1" } };

@@ -47,7 +47,8 @@
   let run = null;                    // the searches asked and what came of them
   let runSeq = 0;
   let feedRoot = null;               // what holds Facebook's rows
-  let placedTop = null;              // the rows' common parent when this was last placed
+  let placedTop = null;              // the feed's column when this was last placed
+  let placeInfo = null;              // how that column was found (debug report)
   // settings the listings are judged by, besides core.rulesKey(): a change
   // means judging again what is there (no request)
   const JUDGE_KEYS = ["hideRepeats", "localPickupOnly", "imageFilter", "imageCategories", "imagePrompts", "imageLearn",
@@ -91,7 +92,16 @@
   bar.append(tabs, statusEl, againEl);
   const noteEl = mk("div", "mplens-picks-note");
   const gridEl = mk("div", "mplens-picks-grid");
-  el.append(bar, noteEl, gridEl);
+  // the next page of each search that has one: asked on a click only
+  const moreEl = mk("button", "mplens-picks-more", "Show more");
+  moreEl.type = "button";
+  moreEl.hidden = true;
+  moreEl.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (!on || !run || !run.done || run.moreBusy || !core.isHome()) return;
+    askMore(run);
+  });
+  el.append(bar, noteEl, gridEl, moreEl);
 
   function openListing(e) {
     const c = e.target instanceof Element && e.target.closest(".mplens-pick");
@@ -170,8 +180,8 @@
     const r = run = { id: ++runSeq, terms, pool: null, queue: [], next: 0, cards: 0, leftOut: [], repeats: new Set(),
                       ready: false, done: false, at: now, answers: [], problem: null,
                       waitSince: 0, warm: 0, cleared: !again, mark, newDrawn: 0, sinceEl: null,
-                      words: words.length, retry: false,
-                      sig: judgeSig(), days: core.settings().recency || 7, stale: false };
+                      words: words.length, retry: false, moreBusy: false,
+                      sig: judgeSig(), days: core.settings().recency || 0, stale: false };
     if (!again) gridEl.replaceChildren();
     if (!terms.length) { r.problem = "no-words"; r.ready = r.done = true; clearOld(r); return; }
     if (!core.hasRecipe()) { r.problem = "no-recipe"; r.ready = r.done = true; clearOld(r); return; }
@@ -189,7 +199,9 @@
       const a = core.isHome() && !document.hidden ? await core.ask({ query: term, sort: "suggested" })
         : { way: null, tried: [], listings: [], error: "left the page" };
       if (run !== r) return a;                    // switched off or asked again meanwhile: dropped
-      r.answers.push({ term, ms: Math.round(performance.now() - t0), way: a.way, tried: a.tried, hasNext: !!a.hasNext, error: a.error || null });
+      // (cursor: where the search's next page starts; kept here only)
+      r.answers.push({ term, ms: Math.round(performance.now() - t0), way: a.way, tried: a.tried, error: a.error || null,
+                       hasNext: !!a.hasNext && !!a.endCursor, cursor: a.endCursor || null, pages: [] });
       r.pool.add(term, { listings: a.listings, error: a.error });
       r.ready = true;
       step(r);
@@ -220,6 +232,33 @@
     if (!st.some((s) => s.state === "ok" || s.state === "empty") &&
         r.answers.some((a) => (a.tried || []).some((t) => t.status != null))) core.refused();
     step(r);
+  }
+
+  // Show more: one request for each search that has a next page. What
+  // comes is drawn after what is there, newest first among itself.
+  async function askMore(r) {
+    const next = r.answers.filter((a) => a.hasNext && a.cursor);
+    if (!next.length) return;
+    r.moreBusy = true;
+    render();
+    const have = new Set(r.queue.map((l) => l.id)), found = [];
+    await Promise.all(next.map(async (a) => {
+      if (!core.isHome() || document.hidden) return;
+      const t0 = performance.now();
+      const b = await core.ask({ query: a.term, sort: "suggested", cursor: a.cursor });
+      if (run !== r || b.error === "left the page") return;
+      a.pages.push({ ms: Math.round(performance.now() - t0), listings: b.listings.length, error: b.error || null });
+      // an error or an empty page: no more of this search
+      a.hasNext = !b.error && b.listings.length > 0 && !!b.hasNext && !!b.endCursor;
+      a.cursor = a.hasNext ? b.endCursor : null;
+      for (const l of b.listings) if (!have.has(l.id)) { have.add(l.id); found.push({ ...l, terms: [a.term] }); }
+    }));
+    if (run !== r) return;
+    r.moreBusy = false;
+    found.sort((x, y) => (y.t == null ? -Infinity : y.t) - (x.t == null ? -Infinity : x.t));
+    for (const l of found) r.queue.push(l);
+    step(r);
+    render();
   }
 
   /* ---------- drawing ---------- */
@@ -367,11 +406,16 @@
       core.setPillCounts(showing ? JSON.parse(pill) : null);
     }
     againEl.hidden = !showing;
-    if (!showing) { statusEl.textContent = ""; return; }
-    againEl.disabled = !r.done;
+    if (!showing) { statusEl.textContent = ""; moreEl.hidden = true; return; }
+    // (Facebook's page may write the column's classes anew)
+    if (feedRoot && !feedRoot.classList.contains("mplens-fb-feed")) feedRoot.classList.add("mplens-fb-feed");
+    againEl.disabled = !r.done || r.moreBusy;
 
     const st = r.pool ? r.pool.status() : [];
-    const waiting = !r.done || r.next < r.queue.length;
+    const waiting = !r.done || r.next < r.queue.length || r.moreBusy;
+    moreEl.hidden = !(r.done && !r.problem && r.cleared && r.answers.some((a) => a.hasNext && a.cursor));
+    moreEl.disabled = waiting;
+    moreEl.textContent = r.moreBusy ? "Asking…" : "Show more";
     const failed = st.filter((s) => s.state === "error").map((s) => `"${s.term}"`);
     let status;
     const unchecked = gridEl.querySelectorAll(".mplens-pick[data-unchecked]").length;
@@ -434,40 +478,66 @@
     }
   }
 
-  /* ---------- where it sits: just before Facebook's grid ---------- */
-  function commonParent(a, b) {
-    let n = a;
-    while (n && !n.contains(b)) n = n.parentElement;
-    return n;
+  /* ---------- where it sits: first in the column of Facebook's feed ---------- */
+  // The feed's column: from a row up to the highest thing that is still only
+  // the feed: not past Facebook's main region, not into anything that holds
+  // navigation or a search box, not into anything much wider than the rows
+  // (the step that takes in the rail at the side).
+  const CHROME = '[role="navigation"], [role="banner"], [role="search"], input, textarea';
+  const WIDER_PX = 200;
+  function columnOf(row) {
+    let top = row.parentElement || row, stop;
+    const base = top.getBoundingClientRect().width;
+    const chain = [];
+    for (;;) {
+      const p = top.parentElement;
+      chain.push({ tag: top.tagName, role: top.getAttribute("role"), w: Math.round(top.getBoundingClientRect().width), kids: top.children.length });
+      if (!p || p === document.body || p === root) { stop = "body"; break; }
+      if (top.getAttribute("role") === "main") { stop = "main"; break; }
+      if (p.querySelector(CHROME)) { stop = "navigation"; break; }
+      if (base > 0 && p.getBoundingClientRect().width > base + WIDER_PX) { stop = "wider"; break; }
+      top = p;
+    }
+    return { top, stop, chain };
   }
+  // This goes first in that column, and while My picks shows, everything
+  // else in it is hidden (content.css): Facebook's rows, and the heading,
+  // loading tiles and load marker around them. (First placed next to the
+  // rows' common parent: on the real page "Today's picks" and Facebook's
+  // loading tiles stayed below the cards, Dec 22 2026.)
   function place() {
     const rows = [...document.querySelectorAll(".mplens-row")];
     if (!rows.length) return el.isConnected;
-    let top = rows[0];
-    for (const r of rows) top = commonParent(top, r) || top;
-    // never something that holds more than the listings
-    const wide = top === document.body || top === root || top.contains(el) ||
-                 !!top.querySelector('[role="navigation"], [role="banner"], [role="search"], input');
-    let before = top;
-    if (wide) {
-      before = rows[0];
-      while (before.parentElement && before.parentElement !== top) before = before.parentElement;
+    // measured with Facebook's grid drawn
+    const hid = root.classList.contains("mplens-picks-ready");
+    if (hid) root.classList.remove("mplens-picks-ready");
+    let pick = null;
+    const left = new Set(rows);
+    for (const r of rows) {
+      if (!left.has(r)) continue;
+      const c = columnOf(r);
+      c.n = 0;
+      for (const x of rows) if (c.top.contains(x)) { c.n++; left.delete(x); }
+      if (!pick || c.n > pick.n) pick = c;
+      if (pick.n * 2 >= rows.length) break;           // where most of the rows are
     }
-    placedTop = top;
-    const mark = wide ? null : top;
-    if (feedRoot !== mark) {
-      if (feedRoot) feedRoot.classList.remove("mplens-fb-feed");
-      feedRoot = mark;
-      if (mark) mark.classList.add("mplens-fb-feed");
-    }
-    if (el.nextElementSibling !== before || !el.isConnected) {
-      // a card as wide as Facebook's, measured while its grid is still drawn
-      const cell = rows[0].firstElementChild;
+    const top = pick.top;
+    if (el.parentElement !== top || top.firstElementChild !== el) {
+      // a card as wide as Facebook's
+      const cell = rows.find((r) => top.contains(r)).firstElementChild;
       const w = cell ? Math.round(cell.getBoundingClientRect().width) : 0;
       if (w >= 120) gridEl.style.setProperty("--mplens-pick-w", Math.min(w, 400) - 8 + "px");
       else if (!gridEl.style.getPropertyValue("--mplens-pick-w")) gridEl.style.setProperty("--mplens-pick-w", CARD_W + "px");
-      before.before(el);
+      top.prepend(el);
     }
+    if (hid) root.classList.add("mplens-picks-ready");
+    placedTop = top;
+    if (feedRoot !== top) {
+      if (feedRoot) feedRoot.classList.remove("mplens-fb-feed");
+      feedRoot = top;
+    }
+    top.classList.add("mplens-fb-feed");
+    placeInfo = { rows: rows.length, inColumn: pick.n, stop: pick.stop, chain: pick.chain };
     return true;
   }
   function detach() {
@@ -510,7 +580,9 @@
   function settingsNow(r) {
     const words = searchWords();
     if (!words.length) { if (r.problem !== "no-words") start(); return; }
-    r.stale = words.slice(0, MAX_WORDS).join("\n") !== r.terms.join("\n") || (core.settings().recency || 7) > r.days;
+    // (0: no limit on a listing's age)
+    const span = (days) => days || Infinity;
+    r.stale = words.slice(0, MAX_WORDS).join("\n") !== r.terms.join("\n") || span(core.settings().recency) > span(r.days);
     const sig = judgeSig();
     if (sig !== r.sig) { r.sig = sig; if (r.pool) rejudge(r); }
   }
@@ -533,10 +605,16 @@
       searches: st.map((s) => {
         const a = r.answers.find((x) => x.term === s.term) || {};
         return { term: s.term, state: s.state, listings: s.listings, error: s.error, ms: a.ms ?? null, way: a.way ?? null,
-                 hasNext: a.hasNext ?? null, tried: (a.tried || []).map((t) => ({ way: t.way, status: t.status, ms: t.ms, listings: t.listings, error: t.error })) };
+                 hasNext: a.hasNext ?? null, morePages: a.pages || [], tried: (a.tried || []).map((t) => ({ way: t.way, status: t.status, ms: t.ms, listings: t.listings, error: t.error })) };
       }),
       drawn: r.cards, leftOut: left, unchecked: gridEl.querySelectorAll(".mplens-pick[data-unchecked]").length,
-      searchWords: r.words, retry: r.retry,
+      searchWords: r.words, retry: r.retry, days: r.days,
+      // where this sits in Facebook's page (no text of the page)
+      place: placeInfo && { ...placeInfo, inPage: el.isConnected, first: !!feedRoot && feedRoot.firstElementChild === el,
+        children: feedRoot ? [...feedRoot.children].slice(0, 12).map((k) => ({
+          tag: k.tagName, role: k.getAttribute("role"), me: k === el, kids: k.children.length,
+          rows: k.querySelectorAll(".mplens-row").length + (k.classList.contains("mplens-row") ? 1 : 0),
+          headings: k.querySelectorAll('h1, h2, h3, [role="heading"]').length, shown: k.checkVisibility() })) : [] },
       listings: r.queue.slice(0, 300).map((l) => ({
         title: String(l.title || "").slice(0, 60), terms: l.terms, hoursOld: l.t == null ? null : Math.round((Date.now() / 1000 - l.t) / 360) / 10,
         state: drawn.has(l.id) ? "show" : why.has(l.id) ? "hide " + why.get(l.id) : "waiting", ...(core.scoreOf(l.id) || {}) }))
