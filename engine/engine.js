@@ -624,14 +624,15 @@ async function score({ items, prompts = [], interests = [], neutral = null, from
     if (likeV.length) r.likeness = round4(Math.max(...likeV.map((s) => dot(s, v))));
     return r;
   });
-  // "photo and title": each listing's title is read too (~11 ms on the GPU),
-  // a second opinion both ways (the content script decides). The text model
-  // (downloaded once) isn't waited for: until it's loaded the photo decides
-  // alone, the result says titlePending, and the content script asks again.
-  // On the CPU (int8, ~200 ms a title) only titles of photos that passed are
-  // read, for the veto.
+  // "photo and title": the title of a listing whose photo passed is read
+  // too (~11 ms on the GPU; ~1 in 20 listings on Today's picks), and the
+  // content script hides it if the title clearly says something else. The
+  // text model (downloaded once) isn't waited for: until it's loaded the
+  // photo decides alone, the result says titlePending, and the content
+  // script asks again. (Reading every title, for a title to show a listing
+  // whose photo didn't pass, showed a gym bike and a newspaper.)
   if (want && judge !== "photo") {
-    const titled = results.filter((r) => !r.error && (textChoice === "gpu" || (threshold != null && r.interestShare >= threshold)))
+    const titled = results.filter((r) => !r.error && threshold != null && r.interestShare >= threshold)
       .map((r) => [r, (items.find((it) => it.id === r.id) || {}).title || ""]).filter(([, t]) => t.trim());
     if (titled.length) {
       if (!text) {

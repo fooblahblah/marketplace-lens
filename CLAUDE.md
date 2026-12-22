@@ -94,8 +94,10 @@ the features; this file is the working context.
   (`model/texts.bin`); typed ones and listing titles use the base text model
   (fp32 on WebGPU, 1.1 GB; int8 on wasm when the engine runs on the CPU, or
   storage.local `engineText: "int8"`) plus `model/text-adapter.bin`.
-  Interests are judged per `interestJudge`: "both" (default: title share
-  ≥ 0.7 shows, < 0.01 hides, else the photo decides), "photo", or "title"
+  Interests are judged per `interestJudge`: "both" (default: the photo
+  decides, and a passing photo's title < 0.01 hides it; a title ≥ 0.7 showing
+  a listing whose photo failed was tried and dropped: it showed "Rogue Echo
+  Bike" and "Original 1965 Rocky Mountain News"), "photo", or "title"
   (no photos fetched: photo categories and dismissed look-alikes don't
   apply). Titles are cached in memory only (`titleCache`, 5000). Until the
   text model has loaded, "both" lets the photo decide and re-checks later

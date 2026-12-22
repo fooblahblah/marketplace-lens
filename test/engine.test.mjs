@@ -202,7 +202,7 @@ async function cards(b, sessionId) {
     let tc = await judged();
     check(/^hide not-interest-title/.test(tc[0]), "photo and title: a dirt bike photo titled as a washer and dryer is hidden by its title");
     check(/^show/.test(tc[1]), "photo and title: the same photo titled as a Husqvarna 250 is shown");
-    check(/^show/.test(tc[2]), "photo and title: a sofa photo titled as a kids' bike is shown by its title");
+    check(/^hide not-interest\b(?!-title)/.test(tc[2]), "photo and title: a sofa photo titled as a kids' bike stays hidden (a title alone doesn't show it)");
     // "title only": no photos looked at
     await b.ev(`chrome.storage.sync.set({ interestJudge: "title" })`, pop.sessionId);
     tc = await judged();

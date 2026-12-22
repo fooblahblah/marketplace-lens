@@ -790,11 +790,11 @@
         if (t == null) return SHOW;                         // no title to read
         return t >= settings.imageThreshold ? SHOW : { hide: true, reason: "not-interest-title" };
       }
-      // "photo and title": a title that's clearly an interest shows it
-      // whatever the photo; one that's clearly something else hides it (a
-      // Toyota 4Runner listed with a photo of a bracket that looks like bike
-      // parts); in between, the photo decides
-      if (t != null && t >= TITLE_SHOW) return SHOW;
+      // "photo and title": a title that's clearly something else hides a
+      // listing whose photo passed (a Toyota 4Runner listed with a photo of a
+      // bracket that looks like bike parts). A title alone never shows one
+      // whose photo didn't: that showed "Rogue Echo Bike" (a gym bike) and
+      // "Original 1965 Rocky Mountain News" (a newspaper).
       if (t != null && t < TITLE_VETO) return { hide: true, reason: "not-interest-title" };
       // "show only" mode: hide anything whose photo isn't one of your interests
       if (res.interestShare != null && res.interestShare < settings.imageThreshold) {
@@ -803,13 +803,13 @@
     }
     return SHOW;
   }
-  // How sure a title must be. Measured with the fp32 text model on 140
-  // labelled titles (lab/titles.json, lab/title-probe.mjs, Dec 22 2026):
-  // below 0.01 hid 43 of 61 non-interests and none of 65 interests (the
-  // lowest, "2020 Transition Sentinel", 0.019); 0.7 or more showed 54 of the
-  // interests and none of the rest. The model doesn't know many bicycle model
-  // names (Pivot Switchblade 0.03, Yeti SB140 0.05): those are left to the photo.
-  const TITLE_VETO = 0.01, TITLE_SHOW = 0.7;
+  // How sure a title must be that it's something else. Measured with the
+  // fp32 text model on 140 labelled titles (lab/titles.json,
+  // lab/title-probe.mjs, Dec 22 2026): below 0.01 hid 43 of 61 non-interests
+  // and none of 65 interests (the lowest, "2020 Transition Sentinel", 0.019).
+  // The model doesn't know many bicycle model names (Pivot Switchblade 0.03,
+  // Yeti SB140 0.05): those are left to the photo.
+  const TITLE_VETO = 0.01;
   // titles not read yet (the text model still downloading): checked again
   const TITLE_RECHECK_MS = 20000;
   let titleRecheckTimer = null;
@@ -2214,7 +2214,7 @@
                  block: r && r.blockShare ? r.blockShare : undefined,
                  state: (a.dataset.mplens || "?") + (a.dataset.mplensWhy ? " " + a.dataset.mplensWhy : "") });
     }
-    return { judge: settings.interestJudge, threshold: settings.imageThreshold, titleShow: TITLE_SHOW, titleVeto: TITLE_VETO,
+    return { judge: settings.interestJudge, threshold: settings.imageThreshold, titleVeto: TITLE_VETO,
              interests: interestsApply() ? (settings.imageInterests || []).length : 0, listings: out };
   }
 
