@@ -41,6 +41,11 @@
   // Each search word is a request to Facebook, all sent together: no more
   // than this many (the first ones in the list).
   const MAX_WORDS = 8;
+  // More as the end of the grid comes within this of the screen, like
+  // Facebook's own feed: one request for each search that has more.
+  const MORE_AHEAD_PX = 1500;
+  // this many loads in a row that drew nothing (all filtered out): wait for a click
+  const DRY_LOADS = 5;
 
   let on = false;                    // My picks selected (chrome.storage.local "picksOn")
   let loaded = false;
@@ -49,6 +54,7 @@
   let feedRoot = null;               // what holds Facebook's rows
   let placedTop = null;              // the feed's column when this was last placed
   let placeInfo = null;              // how that column was found (debug report)
+  let pathEls = [];                  // the column and the ancestors whose later, empty siblings are hidden
   // settings the listings are judged by, besides core.rulesKey(): a change
   // means judging again what is there (no request)
   const JUDGE_KEYS = ["hideRepeats", "localPickupOnly", "imageFilter", "imageCategories", "imagePrompts", "imageLearn",
@@ -92,16 +98,23 @@
   bar.append(tabs, statusEl, againEl);
   const noteEl = mk("div", "mplens-picks-note");
   const gridEl = mk("div", "mplens-picks-grid");
-  // the next page of each search that has one: asked on a click only
+  // the end of the grid: coming near it asks for more (moreNear); the
+  // button only after several loads in a row drew nothing
+  const endEl = mk("div", "mplens-picks-end");
+  const endText = mk("span");
   const moreEl = mk("button", "mplens-picks-more", "Show more");
   moreEl.type = "button";
   moreEl.hidden = true;
   moreEl.addEventListener("click", (e) => {
     e.stopPropagation();
     if (!on || !run || !run.done || run.moreBusy || !core.isHome()) return;
+    run.dry = 0;
     askMore(run);
   });
-  el.append(bar, noteEl, gridEl, moreEl);
+  endEl.append(endText, moreEl);
+  el.append(bar, noteEl, gridEl, endEl);
+  new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) moreNear(); },
+                           { rootMargin: `0px 0px ${MORE_AHEAD_PX}px 0px` }).observe(endEl);
 
   function openListing(e) {
     const c = e.target instanceof Element && e.target.closest(".mplens-pick");
@@ -180,7 +193,7 @@
     const r = run = { id: ++runSeq, terms, pool: null, queue: [], next: 0, cards: 0, leftOut: [], repeats: new Set(),
                       ready: false, done: false, at: now, answers: [], problem: null,
                       waitSince: 0, warm: 0, cleared: !again, mark, newDrawn: 0, sinceEl: null,
-                      words: words.length, retry: false, moreBusy: false,
+                      words: words.length, retry: false, moreBusy: false, dry: 0, drawnAtLoad: -1, loads: 0,
                       sig: judgeSig(), days: core.settings().recency || 0, stale: false };
     if (!again) gridEl.replaceChildren();
     if (!terms.length) { r.problem = "no-words"; r.ready = r.done = true; clearOld(r); return; }
@@ -201,7 +214,8 @@
       if (run !== r) return a;                    // switched off or asked again meanwhile: dropped
       // (cursor: where the search's next page starts; kept here only)
       r.answers.push({ term, ms: Math.round(performance.now() - t0), way: a.way, tried: a.tried, error: a.error || null,
-                       hasNext: !!a.hasNext && !!a.endCursor, cursor: a.endCursor || null, pages: [] });
+                       hasNext: !!a.hasNext && !!a.endCursor, cursor: a.endCursor || null, pageInfos: a.pageInfos || null, sent: a.sent || null,
+                       pages: [] });
       r.pool.add(term, { listings: a.listings, error: a.error });
       r.ready = true;
       step(r);
@@ -234,11 +248,18 @@
     step(r);
   }
 
-  // Show more: one request for each search that has a next page. What
-  // comes is drawn after what is there, newest first among itself.
+  const anyMore = (r) => r.answers.some((a) => a.hasNext && a.cursor);
+  // More: the next page of each search that has one. What comes is drawn
+  // after what is there, newest first among itself; a listing already had
+  // isn't taken again.
   async function askMore(r) {
     const next = r.answers.filter((a) => a.hasNext && a.cursor);
     if (!next.length) return;
+    // loads in a row that drew nothing
+    if (r.loads) r.dry = r.cards === r.drawnAtLoad ? r.dry + 1 : 0;
+    if (r.dry >= DRY_LOADS) { render(); return; }
+    r.drawnAtLoad = r.cards;
+    r.loads++;
     r.moreBusy = true;
     render();
     const have = new Set(r.queue.map((l) => l.id)), found = [];
@@ -247,7 +268,8 @@
       const t0 = performance.now();
       const b = await core.ask({ query: a.term, sort: "suggested", cursor: a.cursor });
       if (run !== r || b.error === "left the page") return;
-      a.pages.push({ ms: Math.round(performance.now() - t0), listings: b.listings.length, error: b.error || null });
+      a.pages.push({ ms: Math.round(performance.now() - t0), listings: b.listings.length, new: b.listings.filter((l) => !have.has(l.id)).length,
+                     hasNext: !!b.hasNext, error: b.error || null, pageInfos: b.pageInfos || null, sent: a.pages.length ? undefined : b.sent || null });
       // an error or an empty page: no more of this search
       a.hasNext = !b.error && b.listings.length > 0 && !!b.hasNext && !!b.endCursor;
       a.cursor = a.hasNext ? b.endCursor : null;
@@ -258,7 +280,15 @@
     found.sort((x, y) => (y.t == null ? -Infinity : y.t) - (x.t == null ? -Infinity : x.t));
     for (const l of found) r.queue.push(l);
     step(r);
-    render();
+  }
+  // the end of the grid is near the screen (or still is, after a load)
+  function moreNear() {
+    const r = run;
+    // (search words changed: more waits for Check again)
+    if (!on || !r || !r.done || r.problem || r.stale || !r.cleared || r.moreBusy || r.next < r.queue.length) return;
+    if (!core.isHome() || document.hidden || !el.isConnected || !anyMore(r) || r.dry >= DRY_LOADS) return;
+    if (endEl.getBoundingClientRect().top > innerHeight + MORE_AHEAD_PX) return;
+    askMore(r);
   }
 
   /* ---------- drawing ---------- */
@@ -406,16 +436,20 @@
       core.setPillCounts(showing ? JSON.parse(pill) : null);
     }
     againEl.hidden = !showing;
-    if (!showing) { statusEl.textContent = ""; moreEl.hidden = true; return; }
+    if (!showing) { statusEl.textContent = ""; endEl.hidden = true; return; }
     // (Facebook's page may write the column's classes anew)
     if (feedRoot && !feedRoot.classList.contains("mplens-fb-feed")) feedRoot.classList.add("mplens-fb-feed");
+    for (const n of pathEls) if (!n.classList.contains("mplens-fb-path")) n.classList.add("mplens-fb-path");
     againEl.disabled = !r.done || r.moreBusy;
 
     const st = r.pool ? r.pool.status() : [];
     const waiting = !r.done || r.next < r.queue.length || r.moreBusy;
-    moreEl.hidden = !(r.done && !r.problem && r.cleared && r.answers.some((a) => a.hasNext && a.cursor));
+    const more = r.done && !r.problem && r.cleared && anyMore(r);
+    endEl.hidden = !(r.done && !r.problem && r.cleared && r.cards > 0);
+    moreEl.hidden = !(more && r.dry >= DRY_LOADS);
     moreEl.disabled = waiting;
-    moreEl.textContent = r.moreBusy ? "Asking…" : "Show more";
+    endText.textContent = more ? (r.dry >= DRY_LOADS ? "Nothing new passed your filters lately." : "")
+      : waiting ? "" : "That's everything Facebook has for your searches.";
     const failed = st.filter((s) => s.state === "error").map((s) => `"${s.term}"`);
     let status;
     const unchecked = gridEl.querySelectorAll(".mplens-pick[data-unchecked]").length;
@@ -464,6 +498,7 @@
       }
     }
 
+    if (!waiting) queueMicrotask(moreNear);
     // a row of placeholders after the last card while more may come
     const have = gridEl.querySelectorAll(".mplens-pick-wait");
     const cols = Math.max(1, getComputedStyle(gridEl).gridTemplateColumns.split(" ").filter(Boolean).length);
@@ -537,6 +572,21 @@
       feedRoot = top;
     }
     top.classList.add("mplens-fb-feed");
+    // Facebook's next section after the feed's (on the real page a loading
+    // skeleton of it stayed under My picks): later siblings of the column
+    // and of its ancestors, up to the main region, are hidden too if they
+    // hold no link, picture or control (content.css)
+    const path = [];
+    for (let n = top, i = 0; n && i < 6; i++) {
+      const p = n.parentElement;
+      if (!p || p === document.body || p === root || n.getAttribute("role") === "main") break;
+      path.push(n);
+      if (p.getAttribute("role") === "main") break;
+      n = p;
+    }
+    for (const n of pathEls) if (!path.includes(n)) n.classList.remove("mplens-fb-path");
+    for (const n of path) n.classList.add("mplens-fb-path");
+    pathEls = path;
     placeInfo = { rows: rows.length, inColumn: pick.n, stop: pick.stop, chain: pick.chain };
     return true;
   }
@@ -545,6 +595,8 @@
     if (el.isConnected) el.remove();
     if (feedRoot) { feedRoot.classList.remove("mplens-fb-feed"); feedRoot = null; }
     placedTop = null;
+    for (const n of pathEls) n.classList.remove("mplens-fb-path");
+    pathEls = [];
     root.classList.remove("mplens-picks-on", "mplens-picks-ready");
     core.pauseFeed(false);
   }
@@ -605,10 +657,10 @@
       searches: st.map((s) => {
         const a = r.answers.find((x) => x.term === s.term) || {};
         return { term: s.term, state: s.state, listings: s.listings, error: s.error, ms: a.ms ?? null, way: a.way ?? null,
-                 hasNext: a.hasNext ?? null, morePages: a.pages || [], tried: (a.tried || []).map((t) => ({ way: t.way, status: t.status, ms: t.ms, listings: t.listings, error: t.error })) };
+                 hasNext: a.hasNext ?? null, pageInfos: a.pageInfos ?? null, sent: a.sent ?? null, morePages: a.pages || [], tried: (a.tried || []).map((t) => ({ way: t.way, status: t.status, ms: t.ms, listings: t.listings, error: t.error })) };
       }),
       drawn: r.cards, leftOut: left, unchecked: gridEl.querySelectorAll(".mplens-pick[data-unchecked]").length,
-      searchWords: r.words, retry: r.retry, days: r.days,
+      searchWords: r.words, retry: r.retry, days: r.days, loads: r.loads, dry: r.dry,
       // where this sits in Facebook's page (no text of the page)
       place: placeInfo && { ...placeInfo, inPage: el.isConnected, first: !!feedRoot && feedRoot.firstElementChild === el,
         children: feedRoot ? [...feedRoot.children].slice(0, 12).map((k) => ({

@@ -47,8 +47,8 @@ your identity, your Facebook account, your browsing history, or any listing
 details beyond the location string. Results are cached locally to minimize
 requests. Use of these services is subject to their own privacy policies.
 
-**My picks.** On Marketplace's home page, when you open My picks or click
-Check again, the extension sends Facebook's own search request from the page
+**My picks.** On Marketplace's home page, when you open My picks, click
+Check again or scroll to the end of it, the extension sends Facebook's own search request from the page
 for each of your "My searches" (at most 8), built like the one the page sends
 when you type into Marketplace's search box: to facebook.com, with your
 Facebook session. Nothing is sent anywhere else, nothing is sent on a timer or in the

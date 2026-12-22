@@ -287,12 +287,13 @@
   async function loadState() {
     const [s, local] = await Promise.all([
       chrome.storage.sync.get(DEFAULTS),
-      chrome.storage.local.get(["geoCenter", "dismissed", "allowed", "ruleCache", "learnedCache", "freshRecipe", "freshWay", "freshDoubt", "picksOn"])
+      chrome.storage.local.get(["geoCenter", "dismissed", "allowed", "ruleCache", "learnedCache", "freshRecipe", "freshWay", "freshDoubt", "freshOwn", "picksOn"])
     ]);
     picksSelected = !!local.picksOn;
     freshRecipe = local.freshRecipe || null;
     freshWay = local.freshWay || null;
     freshDoubt = !!local.freshDoubt;
+    if (Array.isArray(local.freshOwn)) freshOwn = local.freshOwn;
     settings = { ...DEFAULTS, ...s };
     const lc = local.learnedCache;
     if (lc && lc.engine === "browser" && Array.isArray(lc.list)) {     // not the old GPU server's
@@ -445,6 +446,7 @@
   let freshRecipe = null;            // { url, doc_id, variables, …, at }
   let freshWay = null;               // where the session's parameters came from when it last worked: A, A2, B, C
   let freshDoubt = false;            // that way was refused once since ("freshDoubt")
+  let freshOwn = [];                 // Facebook's own search page's last requests (debug report; "freshOwn")
   const RECIPE_FIELDS = ["url", "doc_id", "variables", "fb_api_req_friendly_name", "fb_api_caller_class", "server_timestamps"];
   // the search itself, whichever page of it was asked
   const recipeSearch = (r) => {
@@ -460,6 +462,16 @@
     if (freshRecipe && recipeSearch(freshRecipe) === recipeSearch(recipe)) return;
     freshRecipe = recipe;
     try { chrome.storage.local.set({ freshRecipe: recipe }); } catch (err) {}
+  });
+
+  // Facebook's own search page's last few requests and answers, for the
+  // debug report (to compare with My picks'): storage.local "freshOwn"
+  document.addEventListener("mplens-fresh-own", (e) => {
+    let o;
+    try { o = JSON.parse(e.detail); } catch (err) { return; }
+    if (!o || typeof o !== "object") return;
+    freshOwn = [...freshOwn, { at: Date.now(), ...o }].slice(-12);
+    try { chrome.storage.local.set({ freshOwn }); } catch (err) {}
   });
 
   // The home page ("Today's picks"): the only place Fresh is.
@@ -527,7 +539,7 @@
     try { chrome.storage.local.remove("freshRecipe"); } catch (err) {}
   }
   function freshReport() {
-    return { recipe: freshRecipe && { ageMinutes: Math.round((Date.now() - freshRecipe.at) / 60000), query: freshRecipe.fb_api_req_friendly_name },
+    return { facebooksOwnSearch: freshOwn.map((o) => ({ ...o, minutesAgo: Math.round((Date.now() - o.at) / 60000), at: undefined })), recipe: freshRecipe && { ageMinutes: Math.round((Date.now() - freshRecipe.at) / 60000), query: freshRecipe.fb_api_req_friendly_name },
              way: freshWay, wayRefusedOnce: freshDoubt };
   }
 

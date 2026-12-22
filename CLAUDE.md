@@ -91,8 +91,8 @@ the features; this file is the working context.
   (`/marketplace`, `/marketplace/`, no `query`) a switch `My picks | Today's
   picks` above Facebook's grid (storage.local `picksOn`). My picks asks
   Facebook one search per line of `mySearches`, all at once, in Facebook's
-  "Suggested" order (the first page; **Show more** asks each search's next
-  page, on a click), pools
+  "Suggested" order (the first page; scrolling near the end asks each
+  search's next page, like Facebook's own feed), pools
   them (one entry per id; nothing handed out until all have answered or 4 s)
   and draws them newest first in its own grid (`#mplens-picks`). The owner
   chose this over the date-sorted "Fresh" view after the measurements below;
@@ -169,7 +169,11 @@ the features; this file is the working context.
     rows' common parent, as first built, Facebook's "Today's picks"
     heading and its loading tiles stayed below the cards on the real page
     (owner's screenshot, Dec 22 2026). The debug report's `picks.place`
-    says how the column was found (no text of the page). None of this
+    says how the column was found (no text of the page). Later siblings
+    of the column and of its ancestors up to `role="main"`
+    (`.mplens-fb-path ~ …`) are hidden too if they hold no link, picture
+    or control: Facebook's loading skeleton of its next section sat there.
+    None of this
     unless `#mplens-picks` is in the page: it is placed by Facebook's rows
     (`place`, told of each new row after the row has its class), and a
     feed drawn late as one container once left the page blank.
@@ -405,7 +409,9 @@ also saves a structure report to `chrome.storage.local` (`debugReport`).
     than I expected". So "Suggested" is now asked without a day list
     unless "Listed within" is set. Not yet known from the real page: how
     many it gives then, and whether its next page works (`picks.searches`:
-    `listings`, `hasNext`, `morePages`).
+    `listings`, `hasNext`, `morePages`). Facebook's own search page for
+    "dirt bike" (default "Suggested") goes on for many screens (owner);
+    My picks' next pages stopped after two or three: see Open ideas.
   - Newest first (`CREATION_TIME_DESCEND`): ~100 results (~17 h for "dirt
     bike"), ~40% on topic by title, then pages of unrelated brand-new
     listings (a listing ≥ 1 h newer than the one before marks the start).
@@ -420,8 +426,14 @@ also saves a structure report to `chrome.storage.local` (`debugReport`).
 ## Open ideas (not started)
 - Fresh: newest-first searches merged by date as a third tab next to My
   picks (the spec's Design; price bands reach past the ~100-result cap).
-- If "Suggested" still stops at 15 a search without a date limit: price
-  bands (each gave newest-first another page's worth) or more search words.
+- Why My picks' "Suggested" paging stopped after 2-3 pages (Dec 22 2026)
+  while Facebook's own search page goes on: `readAnswer` used to take the
+  last `page_info` anywhere in an answer (now: the results' own). If it
+  still stops, compare the debug report's `picks.searches[].morePages`
+  (`pageInfos`, `sent`) with `fresh.facebooksOwnSearch` (Facebook's own
+  search page's requests, recorded as the owner scrolls one). The owner
+  doesn't want price ranges or other workarounds: the same searches,
+  paged as Facebook pages them.
 - fp16 only if a later ONNX Runtime / model export computes it correctly
   (startup self-check against a fixed test image); it would mainly halve the
   download, since fp32 is already fast enough.

@@ -360,7 +360,13 @@ try {
   check(pk.on === true && pk.drawn === 30 && Array.isArray(pk.searches) && pk.searches.map((x) => `${x.term}:${x.state}:${x.listings}`).join(" ") === "dirt bike:ok:15 emoto:ok:15" &&
         pk.searches.every((x) => x.ms >= 0 && x.way === "B" && x.hasNext === false), `the debug report says what each search gave (${JSON.stringify(pk.searches)})`);
   check(Array.isArray(pk.listings) && pk.listings.length === 30 && pk.listings[0].title === "Dirt bike 1" && pk.listings[0].state === "show", "…and each listing with what was decided");
-  check(rep && !/TESTTOKEN|LSDTOKEN|filter_location/.test(JSON.stringify(rep)), "no token or location in the report");
+  const own = (rep && rep.fresh && rep.fresh.facebooksOwnSearch) || [];
+  check(pk.searches.every((x) => x.sent && x.sent.params && x.sent.params.bqf && x.sent.params.bqf.query === x.term && Array.isArray(x.pageInfos) && x.pageInfos.some((p) => p.used)) &&
+        own.length > 0 && own.every((o) => o.listings >= 0 && o.sent && o.sent.params) ,
+        `the report has what each search asked and where its next-page marker was, and the same for Facebook's own search page (${own.length} of Facebook's; ${JSON.stringify(pk.searches[0].pageInfos)})`);
+  const flat = JSON.stringify(rep);
+  check(rep && !/TESTTOKEN|LSDTOKEN/.test(flat) && !/"filter_location_(latitude|longitude)":-?\d|"filter_radius_km":\d/.test(flat) && /"\(place\)"/.test(flat),
+        "no token or place in the report (the place's keys say \"(place)\")");
   before = server.searches.length;
   await store("sync", { mySearches: [] });
   await sleep(1000);

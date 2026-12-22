@@ -14,7 +14,10 @@
      &frame=1: the feed sits in a page like Facebook's: a top bar with a
      search box, a rail of links at the left, and in the main column a
      heading above the feed and loading tiles below it. &frame=plain: the
-     same with nothing marked as navigation (no roles, no search box). -->
+     same with nothing marked as navigation (no roles, no search box). In
+     both, the column also holds a location filter above (with a hidden
+     input) and, after the feed's own section, a loading skeleton of the
+     next one (no text, no links). -->
 <html><head><meta charset="utf-8"><style>
 body { margin: 0; font: 14px sans-serif } #feed { width: 1282px }
 .row { display: flex; flex-wrap: wrap; margin: -4px }
@@ -33,7 +36,9 @@ body { margin: 0; font: 14px sans-serif } #feed { width: 1282px }
     document.body.insertAdjacentHTML("afterbegin",
       `<div id="bar"${plain ? "" : ' role="banner"'}>${plain ? "Marketplace" : '<input placeholder="Search Marketplace">'}</div>
        <div id="page"><div id="rail"${plain ? "" : ' role="navigation"'}><a href="/marketplace/">Browse all</a></div>
-       <div id="col"><div id="inner"><div id="fbhead"><h2>Today's picks</h2></div><div id="skel"><div></div><div></div></div></div></div></div>`);
+       <div id="col"><div id="loc"><input type="hidden" value="x"><span>Denver · 40 mi</span></div>
+         <div id="inner"><div id="fbhead"><h2>Today's picks</h2></div><div id="skel"><div></div><div></div></div></div>
+         <div id="nextskel"><div></div><div></div></div></div></div>`);
     document.getElementById("fbhead").after(feed);
   }
 }

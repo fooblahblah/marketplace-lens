@@ -247,8 +247,9 @@ first, Fresh afterwards as another tab on the same grid.**
     counted in "weren't checked".
   - After the owner's first look (28 listings for two words; Facebook's
     heading and loading tiles left below the cards): "Suggested" is asked
-    without a date limit unless "Listed within" is set; a Show more button
-    asks each search's next page; My picks goes first in the feed's own
+    without a date limit unless "Listed within" is set; scrolling near the
+    end asks each search's next page (first a Show more button; the owner:
+    "make it feel like today's picks"); My picks goes first in the feed's own
     column, and everything else in that column is hidden while it shows.
   - After a review of the first build: at most 8 search words are asked;
     nothing is judged or sent away from the home page (a run cut short is

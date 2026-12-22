@@ -238,6 +238,14 @@
   const isSearch = (text) => !!FR && !!text && text.indexOf(FR.SEARCH_QUERY) >= 0;
   // one of Facebook's own searches was answered with listings: its recipe
   function sendRecipe(url, text, answer) {
+    // how Facebook's own search page asks for its pages, and what it gets
+    // (debug report: no tokens, no place)
+    try {
+      const a = FR.readAnswer(answer || "");
+      document.dispatchEvent(new CustomEvent("mplens-fresh-own", { detail: JSON.stringify({
+        listings: a.listings.length, hasNext: a.hasNext, pageInfos: a.pageInfos, errors: a.errors.slice(0, 1),
+        sent: FR.shapeOf(new URLSearchParams(text).get("variables")) }) }));
+    } catch (e) {}
     if (!answer || answer.indexOf('"marketplace_listing_title"') < 0) return;
     const recipe = FR.recipeFrom(text, url);
     if (recipe) document.dispatchEvent(new CustomEvent("mplens-fresh-recipe", { detail: JSON.stringify(recipe) }));
@@ -301,6 +309,7 @@
                                                         sort: ask.sort, price: ask.price });
       const res = await nativeFetch.call(window, url.href, { method: "POST", body, headers, credentials: "include" });
       const answer = FR.readAnswer(await res.text());
+      answer.sent = FR.shapeOf(new URLSearchParams(body).get("variables"));
       // answered with nothing found: not a failure of this way
       const error = answer.listings.length || (res.ok && answer.answered) ? null
         : answer.errors[0] || (res.ok ? "no listings in the answer" : "status " + res.status);
@@ -326,7 +335,7 @@
       // Facebook answered, with listings or with none found: this way works
       if (r.answer && !r.error) {
         return { ...out, way, listings: r.answer.listings, endCursor: r.answer.endCursor, hasNext: r.answer.hasNext,
-                 empty: !r.answer.listings.length, error: null };
+                 empty: !r.answer.listings.length, error: null, pageInfos: r.answer.pageInfos, sent: r.answer.sent };
       }
       out.error = r.error;
       if (r.error === "left the page") break;

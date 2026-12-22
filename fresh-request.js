@@ -102,20 +102,32 @@
   function readAnswer(text) {
     const raw = new Map();                     // id -> the listing's fields, first value seen of each
     const errors = [];
-    let endCursor = null, hasNext = false, answered = false;
-    const walk = (v) => {
+    let answered = false;
+    // Every page_info seen, and where. The one that counts is the results'
+    // own: next to edges holding listings, or sent later for the path
+    // ending in "feed_units"; else the first one. (The last one seen used
+    // to count: one nested in a listing, or after the results, said "no
+    // next page" for the whole search.)
+    const pageInfos = [];
+    const isListing = (v) => !!v && typeof v === "object" && typeof v.id === "string" && /^\d+$/.test(v.id) && typeof v.marketplace_listing_title === "string";
+    const holdsListings = (edges) => Array.isArray(edges) && edges.some((e) => {
+      const n = e && e.node;
+      return !!n && (isListing(n) || isListing(n.listing) || Object.values(n).some(isListing));
+    });
+    const walk = (v, docPath, depth) => {
       if (!v || typeof v !== "object") return;
-      if (Array.isArray(v)) { for (const x of v) walk(x); return; }
-      if (typeof v.id === "string" && /^\d+$/.test(v.id) && typeof v.marketplace_listing_title === "string") {
+      if (Array.isArray(v)) { for (const x of v) walk(x, docPath, depth + 1); return; }
+      if (isListing(v)) {
         const have = raw.get(v.id);
         if (!have) raw.set(v.id, { ...v });
         else for (const k in v) if (have[k] == null) have[k] = v[k];
       }
-      if (v.page_info && typeof v.page_info === "object") {
-        endCursor = typeof v.page_info.end_cursor === "string" ? v.page_info.end_cursor : null;
-        hasNext = !!v.page_info.has_next_page;
+      if (v.page_info && typeof v.page_info === "object" && pageInfos.length < 20) {
+        const where = holdsListings(v.edges) ? "results" : depth === 1 && /feed_units$/.test(docPath) ? "results, sent later" : "other";
+        pageInfos.push({ where, hasNext: !!v.page_info.has_next_page,
+                         cursor: typeof v.page_info.end_cursor === "string" ? v.page_info.end_cursor : null });
       }
-      for (const k in v) walk(v[k]);
+      for (const k in v) walk(v[k], docPath, depth + 1);
     };
     for (const line of String(text || "").split("\n")) {
       const s = line.replace(/^for \(;;\);/, "").trim();
@@ -126,8 +138,14 @@
       if (err) errors.push(String(err).slice(0, 120));
       // Facebook's data, without an error: an answer, even with nothing found
       else if (doc.data && typeof doc.data === "object") answered = true;
-      walk(doc);
+      // a later part of an answer says where its data goes
+      const docPath = Array.isArray(doc.path) ? doc.path.join(".") : "";
+      if (doc.data) walk(doc.data, docPath, 0);
+      for (const k in doc) if (k !== "data") walk(doc[k], "", 1);
     }
+    const use = pageInfos.find((p) => p.where !== "other") || pageInfos[0] || null;
+    if (use) use.used = true;
+    const endCursor = use ? use.cursor : null, hasNext = !!use && use.hasNext;
     const str = (v) => (typeof v === "string" ? v : "");
     const listings = [...raw.values()].map((v) => {
       const price = v.listing_price || {}, geo = (v.location && v.location.reverse_geocode) || {};
@@ -147,9 +165,26 @@
         seller: str(v.marketplace_listing_seller && v.marketplace_listing_seller.name)
       };
     });
-    return { listings, endCursor, hasNext, errors, answered };
+    return { listings, endCursor, hasNext, errors, answered,
+             pageInfos: pageInfos.map((p) => ({ where: p.where, hasNext: p.hasNext, cursorLength: p.cursor ? p.cursor.length : 0, used: !!p.used })) };
   }
 
-  globalThis.__mplensFreshRequest = { SEARCH_QUERY, NEWEST, RECIPE_KEYS, recipeFrom, dayList, searchBody,
+  // A request's variables for the debug report: the place left out, the
+  // cursor's length only
+  const PLACE_KEY = /lat|long|location|radius|city|geo|place|zip/i;
+  function shapeOf(variables) {
+    let v;
+    try { v = JSON.parse(variables); } catch (e) { return null; }
+    const clean = (x, key) => {
+      if (key && PLACE_KEY.test(key)) return "(place)";
+      if (key === "cursor") return typeof x === "string" ? `(${x.length} characters)` : x;
+      if (Array.isArray(x)) return x.map((y) => clean(y));
+      if (x && typeof x === "object") { const o = {}; for (const k in x) o[k] = clean(x[k], k); return o; }
+      return x;
+    };
+    return clean(v);
+  }
+
+  globalThis.__mplensFreshRequest = { SEARCH_QUERY, NEWEST, RECIPE_KEYS, recipeFrom, dayList, searchBody, shapeOf,
                                       sessionFromPage, sessionFromBody, readAnswer };
 })();

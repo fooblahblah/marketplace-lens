@@ -124,6 +124,23 @@ try {
         "no price, place or photo: null and empty strings");
   check(l3.t === 1797800000 && l3.sold === true, "a later copy fills what the first lacked");
   check(a.endCursor === "c1" && a.hasNext === true && a.errors.length === 0, "the next page's cursor");
+  // the results' own page_info counts, not another one nested deeper or later
+  const nested = F.readAnswer(JSON.stringify({ data: { marketplace_search: { feed_units: {
+    edges: [{ node: { listing: listing(1, { photos: { page_info: { end_cursor: "photo-c", has_next_page: false } } }) } }],
+    page_info: { end_cursor: "c1", has_next_page: true } } } } }) + "\n" +
+    JSON.stringify({ data: { viewer: { suggestions: { edges: [], page_info: { end_cursor: null, has_next_page: false } } } } }));
+  check(nested.endCursor === "c1" && nested.hasNext === true, `a page_info nested in a listing or after the results doesn't count (${nested.endCursor}, ${nested.hasNext})`);
+  // …also when Facebook sends it in a later part of the answer, by path
+  const deferred = F.readAnswer(JSON.stringify({ data: { marketplace_search: { feed_units: { edges: [{ node: { listing: listing(1) } }] } } } }) + "\n" +
+    JSON.stringify({ label: "x", path: ["marketplace_search", "feed_units"], data: { page_info: { end_cursor: "c2", has_next_page: true } } }) + "\n" +
+    JSON.stringify({ data: { other: { page_info: { end_cursor: null, has_next_page: false } } } }));
+  check(deferred.endCursor === "c2" && deferred.hasNext === true, `the results' page_info sent later by path (${deferred.endCursor}, ${deferred.hasNext})`);
+  check(Array.isArray(nested.pageInfos) && nested.pageInfos.length === 3 && nested.pageInfos[0].used, `every page_info seen is listed for the debug report (${JSON.stringify(nested.pageInfos)})`);
+  // what a request asked, for the debug report: no place
+  const shape = F.shapeOf(JSON.stringify({ count: 24, cursor: "abcdef", params: { bqf: { query: "dirt bike" },
+    browse_request_params: { filter_location_latitude: 39.7, filter_location_longitude: -105, filter_radius_km: 402, commerce_search_sort_by: null } } }));
+  check(!/39\.7|-105|402/.test(JSON.stringify(shape)) && shape.count === 24 && shape.cursor === "(6 characters)" && shape.params.bqf.query === "dirt bike",
+        `a request's variables without the place, the cursor's length only (${JSON.stringify(shape)})`);
   const err = F.readAnswer('{"error":1357004,"errorSummary":"Sorry, something went wrong","errorDescription":"Please try again"}');
   check(err.listings.length === 0 && err.errors[0] === "Sorry, something went wrong" && err.endCursor === null && err.hasNext === false,
         `an error document: no listings, its summary (${err.errors[0]})`);
