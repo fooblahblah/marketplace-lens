@@ -375,6 +375,29 @@ try {
         "the search words emptied: says so at once, sends nothing");
   await close(page);
 
+  // --- home with a place picked: /marketplace/<place id>/ (where Facebook's
+  // "Marketplace" link leads once a place was picked); not a page under it ---
+  await store("sync", { mySearches: ["dirt bike", "mountain bike"] });
+  await store("local", { picksOn: true });
+  before = server.searches.length;
+  page = await b.open("https://www.facebook.com/marketplace/106083096088679/?page=fresh-home&loader=1");
+  await sleep(4000);
+  got = await ids(page);
+  check((await selected(page)) === "My picks" && got.length > 0 && server.searches.length > before,
+        `/marketplace/<place id>/ is the home page: the switch, and My picks asks and draws (${await selected(page)}, ${got.length} cards, ${server.searches.length - before} searches)`);
+  await close(page);
+  const noPicks = `(() => { const p = document.querySelector("#mplens-launcher .mplens-picks-pill");
+    return !!document.querySelector("#mplens-launcher") && (!p || p.hidden) && !document.querySelector(".mplens-picks-on"); })()`;
+  before = server.searches.length;
+  page = await b.open("https://www.facebook.com/marketplace/106083096088679/fresh-home");
+  await sleep(2500);
+  check((await b.ev(noPicks, page.sessionId)) === true && server.searches.length === before, "a page under the place (a category): no switch, nothing sent");
+  await close(page);
+  page = await b.open("https://www.facebook.com/marketplace/106083096088679/fresh-search?query=dirt+bike");
+  await sleep(2500);
+  check((await b.ev(noPicks, page.sessionId)) === true, "a search within the place: no switch");
+  await close(page);
+
   // --- no search words ---
   await store("sync", { mySearches: [] });
   before = server.searches.length;

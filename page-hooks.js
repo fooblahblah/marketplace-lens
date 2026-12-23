@@ -326,7 +326,7 @@
     if (ask.recipe.fb_api_req_friendly_name !== FR.SEARCH_QUERY) { out.error = "no recipe"; return out; }
     // sent only from Marketplace's home page, in a tab on screen (a way may
     // wait for a request of Facebook's before it sends)
-    const moved = () => document.hidden || !/^\/marketplace\/?$/.test(location.pathname) ||
+    const moved = () => document.hidden || !/^\/marketplace(?:\/\d+)?\/?$/.test(location.pathname) ||
                         new URLSearchParams(location.search).has("query");
     if (moved()) { out.error = "left the page"; return out; }
     for (const way of WAYS.includes(ask.way) ? [ask.way] : WAYS) {

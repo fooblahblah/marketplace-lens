@@ -57,8 +57,9 @@ export function startMockServer(port = 8765, { photosDir } = {}) {
         setTimeout(() => { res.writeHead(200, { "Content-Type": "image/gif" }); res.end(Buffer.from("R0lGODlhAQABAAAAACw=", "base64")); }, ms);
         return;
       }
-      // /marketplace (no slash, where Facebook's top-bar button leads) serves ?page=<name>
-      const name = path === "/marketplace" ? new URL(req.url, "https://x").searchParams.get("page")
+      // /marketplace (no slash, where Facebook's top-bar button leads) and
+      // /marketplace/<place id>/ (home with a place picked) serve ?page=<name>
+      const name = /^\/marketplace(?:\/\d+\/?)?$/.test(path) ? new URL(req.url, "https://x").searchParams.get("page")
                                            : path.split("/").filter(Boolean).pop();
       const file = join(pages, name + ".html");
       if (!name || !existsSync(file)) { res.writeHead(404); res.end(); return; }

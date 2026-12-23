@@ -474,8 +474,12 @@
     try { chrome.storage.local.set({ freshOwn }); } catch (err) {}
   });
 
-  // The home page ("Today's picks"): the only place Fresh is.
-  const onHome = () => /^\/marketplace\/?$/.test(location.pathname) && !new URL(location.href).searchParams.has("query");
+  // Marketplace's home (Today's picks), the only place My picks is:
+  // /marketplace, or /marketplace/<place id>/
+  // where Facebook keeps the place picked earlier (a numeric id; same rule in
+  // page-hooks.js, which sends My picks' searches only from here). Not search,
+  // item, category or your own pages.
+  const onHome = () => /^\/marketplace(?:\/\d+)?\/?$/.test(location.pathname) && !new URL(location.href).searchParams.has("query");
 
   const FRESH_ANSWER_MS = 90000;     // page-hooks.js may wait a minute for a request of Facebook's to copy from
   const freshWaiting = new Map();    // reqId -> resolve

@@ -88,7 +88,10 @@ the features; this file is the working context.
   extension's time per listing from 1.7-1.9 ms to 1.0-1.2 ms (Dec 22 2026).
 - **My picks** (`picks.js`, `picks-pool.js`, `fresh-request.js`; spec and
   plan in `docs/superpowers/`, 2026-12-22-fresh-feed): on the home page
-  (`/marketplace`, `/marketplace/`, no `query`) a switch `My picks | Today's`
+  (`/marketplace`, `/marketplace/` or `/marketplace/<place id>/`, no
+  `query`: Facebook's "Marketplace" link leads to the numeric one once a
+  place was picked, and the switch was missing there, Dec 23 2026) a
+  switch `My picks | Today's`
   in the pill (storage.local `picksOn`). My picks asks
   Facebook one search per line of `mySearches`, all at once, in Facebook's
   "Suggested" order (the first page; scrolling near the end asks each
