@@ -503,6 +503,9 @@ function refreshRecencyStatus() {
         if (chrome.runtime.lastError || !resp) {
           st.className = "page-status off";
           st.textContent = "open Facebook Marketplace to use these";
+        } else if (resp.search) {
+          st.className = "page-status off";
+          st.textContent = "not used on searches: they show every date (Facebook's own Date listed still works)";
         } else if (resp.active) {
           st.className = "page-status ok";
           st.textContent = "\u2713 active on this page (" + (labels[$("recency").value] || "filtered") + ")";

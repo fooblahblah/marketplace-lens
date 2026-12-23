@@ -61,6 +61,41 @@ try {
   await sleep(4000);
   s = await b.ev(STATES, page.sessionId);
   check(Object.keys(s).length === 8 && Object.values(s).every((v) => v === "show"), "any time: all shown");
+  await b.send("Target.closeTarget", { targetId: page.targetId });
+
+  // --- a search: "Listed within" doesn't apply (Dec 23 2026, "evoc pro bike
+  // bag": the bags, 1 day to a week old, hidden at 12 hours) ---
+  await b.ev(`chrome.storage.sync.set({ recency: 1, showDates: false })`, pop.sessionId);
+  await sleep(300);
+  // browsing first: the older ones are hidden and remembered, with the reason
+  let p2 = await b.open(server.url("dates") + "?daysSinceListed=1");
+  await sleep(10000);
+  await b.ev("location.reload()", p2.sessionId);
+  await sleep(3000);
+  s = await b.ev(STATES, p2.sessionId);
+  check(s["7003"] === "hide:age" && s["7002"] === "hide:age", `after a reload, remembered ones say why: too old (7002 ${s["7002"]}, 7003 ${s["7003"]})`);
+  await b.send("Target.closeTarget", { targetId: p2.targetId });
+  // the search, with the day carried over from browsing
+  p2 = await b.open(server.url("dates") + "?query=bag&daysSinceListed=1");
+  await sleep(10000);
+  s = await b.ev(STATES, p2.sessionId);
+  let href2 = await b.ev("location.href", p2.sessionId);
+  check(Object.keys(s).length === 8 && Object.values(s).every((v) => v === "show"),
+        `a search shows every date, remembered "too old" ones too (${Object.entries(s).map(([id, v]) => id + ":" + v).join(" ")})`);
+  check(!/daysSinceListed/.test(href2) && /query=bag/.test(href2), `the carried-over day is taken off the search (${href2.replace(/^.*\?/, "?")})`);
+  const pill = await b.ev(`document.querySelector("#mplens-launcher .mplens-count").textContent`, p2.sessionId);
+  check(!/24h/.test(pill), `the pill doesn't say 24h on a search (${pill})`);
+  // Facebook's "Date listed" picked on that search: it stays
+  await b.ev(`location.assign(location.href + "&daysSinceListed=1")`, p2.sessionId);
+  await sleep(5000);
+  href2 = await b.ev("location.href", p2.sessionId);
+  check(/daysSinceListed=1/.test(href2), `a day picked in Facebook's menu on the search stays (${href2.replace(/^.*\?/, "?")})`);
+  // back to browsing: the limit applies again
+  await b.ev(`location.assign(${JSON.stringify(server.url("dates"))})`, p2.sessionId);
+  await sleep(10000);
+  s = await b.ev(STATES, p2.sessionId);
+  href2 = await b.ev("location.href", p2.sessionId);
+  check(shown(s) === "7001 7005 7006" && /daysSinceListed=1/.test(href2), `browsing again: last 24h, and Facebook asked for a day (${shown(s)})`);
 } catch (e) {
   console.error("FAILED:", e.message);
   ok = false;

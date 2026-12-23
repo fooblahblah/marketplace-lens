@@ -15,6 +15,8 @@
  *     restore them; changing filters never brings them back.
  *   - ruleCache: listings your filters rejected, tagged with a signature of
  *     those filters. Any filter change discards it; entries expire after a week.
+ *     Each entry is [time, reason] (older ones: the time alone), so the hidden
+ *     list says why, and a search can skip what doesn't apply there ("age").
  */
 (() => {
   "use strict";
@@ -87,7 +89,9 @@
   let dismissed = {};                // listingId -> {t, title}
   let allowed = {};                  // listingId -> {t, title}: "always show"
   let ruleSig = "";                  // signature of the rules `rejected` was built under
-  let rejected = new Map();          // listingId -> time rejected
+  let rejected = new Map();          // listingId -> [time rejected, reason] (or the time alone: before 1.3.1)
+  const rejTime = (v) => (Array.isArray(v) ? v[0] : v);
+  const rejWhy = (v) => (Array.isArray(v) ? v[1] : null);
   let rejectedDirty = false;
 
   // Image filter categories (image-categories.js, loaded before this script)
@@ -309,7 +313,7 @@
     if (rc && rc.sig === ruleSig && rc.rejected) {
       const cutoff = Date.now() - CACHE_TTL_MS;
       for (const [id, t] of Object.entries(rc.rejected)) {
-        if (t > cutoff) rejected.set(id, t);
+        if (rejTime(t) > cutoff) rejected.set(id, t);
       }
     } else if (rc) {
       chrome.storage.local.remove("ruleCache");   // built under other filters
@@ -335,9 +339,9 @@
   }
 
   let persistTimer = null;
-  function rememberRejection(id) {
+  function rememberRejection(id, why) {
     if (rejected.has(id)) return;
-    rejected.set(id, Date.now());
+    rejected.set(id, [Date.now(), why]);
     rejectedDirty = true;
     clearTimeout(persistTimer);
     persistTimer = setTimeout(persistRejected, 1000);
@@ -355,9 +359,9 @@
         ? { ...ruleCache.rejected } : {};
       for (const [id, t] of rejected) merged[id] = t;
       const cutoff = Date.now() - CACHE_TTL_MS;
-      let entries = Object.entries(merged).filter(([, t]) => t > cutoff);
+      let entries = Object.entries(merged).filter(([, t]) => rejTime(t) > cutoff);
       if (entries.length > CACHE_MAX) {
-        entries = entries.sort((a, b) => b[1] - a[1]).slice(0, CACHE_MAX);
+        entries = entries.sort((a, b) => rejTime(b[1]) - rejTime(a[1])).slice(0, CACHE_MAX);
       }
       await chrome.storage.local.set({ ruleCache: { sig, rejected: Object.fromEntries(entries) } });
     } catch (e) {}
@@ -793,7 +797,7 @@
   const DATE_WAIT_MS = 8000;
   const dateWait = new Map();                  // listing ID -> first checked
   function waitingForDate(id) {
-    if (!settings.recency || !id || listedAt.has(id)) return false;
+    if (!recencyApplies() || !id || listedAt.has(id)) return false;
     const now = Date.now();
     if (!dateWait.has(id)) {
       dateWait.set(id, now);
@@ -805,6 +809,13 @@
     }
     return now - dateWait.get(id) < DATE_WAIT_MS;
   }
+
+  // "Listed within" is for browsing: on a search you want the thing you
+  // searched for, however long ago it was listed ("evoc pro bike bag", Dec 23
+  // 2026: the three Evoc bags, 1 day to a week old, were all hidden at 12 hours
+  // while Facebook, asked for a day, still returned them). Facebook's own
+  // "Date listed" on a search page still works (reconcileUrl).
+  function recencyApplies() { return !!settings.recency && !onSearchPage(); }
 
   function evaluate(d, id) {
     const r = evaluateRules(d, id);
@@ -844,7 +855,7 @@
 
     // "Listed within": Facebook ignores daysSinceListed on Today's picks, so
     // it's checked here too. No date known yet: see waitingForDate
-    if (settings.recency && id) {
+    if (recencyApplies() && id) {
       const t = listedAt.get(id);
       if (t != null && Date.now() / 1000 - t > settings.recency * 86400) return hide(true, "age");
     }
@@ -889,15 +900,20 @@
     const id = listingId(anchor);
     if (id && revealed.has(id)) return REVEALED;   // "show" clicked: until reload or "hide again"
     if (id && allowed[id]) return SHOW;            // "always show"
-    if (id && (dismissed[id] || rejected.has(id))) {
-      return { hide: true, reason: dismissed[id] ? "dismissed" : "remembered" };
+    if (id && dismissed[id]) return { hide: true, reason: "dismissed" };
+    // remembered by reason; on a search only what applies there (an entry
+    // from before reasons were kept may be "age": judged again there)
+    const rj = id ? rejected.get(id) : undefined;
+    if (rj !== undefined) {
+      const why = rejWhy(rj);
+      if (!onSearchPage() || (why && why !== "age")) return { hide: true, reason: why || "remembered" };
     }
     if (settings.hideRepeats && id && isRepeat(firstById, id, anchor)) return { hide: true, reason: "repeat" };
     const d = parseCard(anchor, cell);
     if (!d) return UNRENDERED;
     if (settings.hideRepeats && isRepeat(firstByText, repeatText(d), anchor)) return { hide: true, reason: "repeat" };
     const r = evaluate(d, id);
-    if (r.hide && r.cacheable && id) rememberRejection(id);
+    if (r.hide && r.cacheable && id) rememberRejection(id, r.reason);
     if (r.hide) return r;
     // still looking up the city: check the photo meanwhile, so the card isn't
     // waiting for one and then the other
@@ -1248,6 +1264,8 @@
     return p;
   }
 
+  const SEARCH_SEEN = "mplens-search-seen";   // sessionStorage: the last search reconcileUrl saw
+
   function reconcileUrl() {
     if (!settings.enabled || !canApplyParams()) return;
     // My picks is showing instead of Facebook's feed: nothing of Facebook's
@@ -1260,6 +1278,18 @@
 
     for (const [k, v] of Object.entries(want)) {
       const cur = params.get(k);
+      // On a search "Listed within" doesn't apply (recencyApplies), and
+      // daysSinceListed is Facebook's "Date listed" menu: never set. The day
+      // carried over from a page where it was ours (the same number) is
+      // taken off once, when a search is first come to in this tab; a day
+      // picked in the menu afterwards stays (a second strip would fight it).
+      if (k === "daysSinceListed" && onSearchPage()) {
+        const q = params.get("query") || location.pathname;
+        let first = true;
+        try { first = sessionStorage.getItem(SEARCH_SEEN) !== q; sessionStorage.setItem(SEARCH_SEEN, q); } catch (e) {}
+        if (first && settings.recency && cur === String(fbDays())) { params.delete(k); changed = true; }
+        continue;
+      }
       if (v === null) {
         if (cur === null) continue;
         // only retract delivery if it's the value we set, so a manual FB
@@ -2322,7 +2352,7 @@
     if (!settings.showBadge) { countEl.textContent = "Filters"; return; }
     const parts = [];
     if (settings.radiusEnabled && center) parts.push(`≤${settings.radiusMiles}mi`);
-    if (settings.recency) parts.push(settings.recency <= 1 ? `${Math.round(settings.recency * 24)}h` : `${settings.recency}d`);
+    if (recencyApplies()) parts.push(settings.recency <= 1 ? `${Math.round(settings.recency * 24)}h` : `${settings.recency}d`);
     const suffix = parts.length ? " · " + parts.join(" · ") : "";
     const fresh = pillCounts && pillCounts.fresh ? `${pillCounts.fresh} new · ` : "";
     countEl.textContent = `${fresh}${n} hidden${suffix}`;
@@ -2458,7 +2488,7 @@
 
   chrome.runtime?.onMessage?.addListener((msg, sender, sendResponse) => {
     if (msg && msg.type === "pageStatus") {
-      sendResponse({ eligible: canApplyParams(), active: recencyActive() });
+      sendResponse({ eligible: canApplyParams(), active: recencyActive(), search: onSearchPage() });
     }
     if (msg && msg.type === "debugReport") {
       const probe = readProbe();

@@ -20,7 +20,13 @@ the features; this file is the working context.
   mode doesn't apply on search results (`?query=` or `/search/`): a "land
   cruiser" search showed mostly bikes, because Land Cruisers lost to the
   everyday subject "an suv or jeep". A search has no rule of its own:
-  Facebook's results in the sort picked, with the other filters. Tried and
+  Facebook's results in the sort picked, with the other filters, except
+  "Listed within" (`recencyApplies`): a search for an item wants it however
+  old ("evoc pro bike bag", Dec 23 2026: the bags, 1 day to a week old, were
+  hidden at 12 hours; Facebook's day limit on a search is loose). The day
+  carried over into a search's address is taken off once per search per tab
+  (sessionStorage `mplens-search-seen`); a day picked in Facebook's "Date
+  listed" menu there stays. Tried and
   removed (Dec 2026): showing only title matches plus photo look-alikes
   (1.2.5–1.2.7; look-alikes let other brands through: on "husqvarna 250"
   every KTM, Gas Gas, Sherco and Husqvarna 125/300 scored 0.81–0.90 against
@@ -217,7 +223,9 @@ the features; this file is the working context.
   = rounded up) uses them too: Facebook ignores
   `daysSinceListed` on Today's picks (Dec 22 2026: `?daysSinceListed=1`
   showed listings 13d-5mo old), so `evaluate` hides older ones itself
-  ("age"). Facebook draws listings as its answer streams in, and the dates
+  ("age"; not on searches). Remembered rule rejections (`ruleCache`) keep
+  their reason (`[time, reason]`), so the hidden list says "listed too long
+  ago" rather than "filtered", and a search skips remembered "age" ones. Facebook draws listings as its answer streams in, and the dates
   are read once it's complete, so a card without its date stays pending
   until it arrives, at most 8 s (`DATE_WAIT_MS`; some listings have none):
   shown and then hidden, it left holes on screen (`test/recency.test.mjs`).
