@@ -63,6 +63,18 @@ try {
   const page2 = JSON.parse(new URLSearchParams(F.searchBody(recipe, {}, { query: "x", cursor: "c1", days: 1, nowMs: noon })).get("variables"));
   check(page2.cursor === "c1" && page2.params.browse_request_params.commerce_search_and_rp_ctime_days === "20809;20808", "a later page: its cursor; 1 day: 2 numbers");
   check(JSON.parse(recipe.variables).cursor === "abc", "the recipe itself is not changed");
+  // a recipe learned on a saved search's page (Dec 23 2026, the real page):
+  // sent as it was, Facebook ignored the day list (24h: 12 of 821 listings
+  // under a day old; a plain search's recipe: ~15 of 24 a page)
+  const SAVED = JSON.parse(JSON.stringify(VARS));
+  SAVED.params.bqf.callsite = "COMMERCE_MKTPLACE_SAVED_SEARCH_SERP";
+  SAVED.params.custom_request_params.saved_search_strid = "10244800416334629";
+  const savedRecipe = F.recipeFrom(body({ variables: JSON.stringify(SAVED) }), "/api/graphql/");
+  const fromSaved = JSON.parse(new URLSearchParams(F.searchBody(savedRecipe, {}, { query: "emtb", cursor: null, days: 1, nowMs: noon })).get("variables"));
+  check(fromSaved.params.bqf.callsite === "COMMERCE_MKTPLACE_WWW" && fromSaved.params.bqf.query === "emtb",
+        `a saved search's recipe is sent as a plain search (callsite ${fromSaved.params.bqf.callsite})`);
+  check(fromSaved.params.custom_request_params.saved_search_strid == null, "…without the saved search's id");
+  check(fromSaved.params.custom_request_params.surface === "SEARCH", "…and the rest of custom_request_params as captured");
   // other sorts and a price band (the debug-mode test of how far back a search reaches)
   const band = JSON.parse(new URLSearchParams(F.searchBody(recipe, {}, { query: "x", cursor: null, days: 7, nowMs: noon, price: [400000, null] })).get("variables"))
     .params.browse_request_params;

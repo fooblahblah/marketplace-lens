@@ -18,6 +18,9 @@
   const RECIPE_KEYS = ["doc_id", "variables", "fb_api_req_friendly_name", "fb_api_caller_class", "server_timestamps"];
   // what a search with no filter picked sends (probe, Dec 22 2026)
   const PRICE_MAX = 214748364700;
+  // what Facebook's own search page sends (a saved search's page sends
+  // COMMERCE_MKTPLACE_SAVED_SEARCH_SERP)
+  const PLAIN_CALLSITE = "COMMERCE_MKTPLACE_WWW";
 
   function recipeFrom(bodyText, url) {
     const p = new URLSearchParams(String(bodyText || ""));
@@ -48,6 +51,12 @@
     const vars = JSON.parse(recipe.variables);
     vars.cursor = ask.cursor;
     vars.params.bqf.query = ask.query;
+    // A recipe learned on a saved search's page asks as that saved search:
+    // Facebook then ignored the day list (Dec 23 2026: with 24h, 12 of 821
+    // listings were under a day old; ~15 of 24 a page as a plain search).
+    vars.params.bqf.callsite = PLAIN_CALLSITE;
+    const crp = vars.params.custom_request_params;
+    if (crp && "saved_search_strid" in crp) crp.saved_search_strid = null;
     const brp = vars.params.browse_request_params || (vars.params.browse_request_params = {});
     if (ask.sort === "suggested") delete brp.commerce_search_sort_by;
     else brp.commerce_search_sort_by = NEWEST;

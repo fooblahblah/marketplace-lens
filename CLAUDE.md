@@ -114,7 +114,11 @@ the features; this file is the working context.
     `page-hooks.js` builds the body (`fresh-request.js`: query, no cursor,
     sort removed for "Suggested"; day list = `recency` days, and with
     none set: none for "Suggested", 7 for newest first; price bounds and
-    category cleared) and sends it with the session's parameters,
+    category cleared; always a plain search's `callsite`, no
+    `saved_search_strid`: a recipe learned on a saved search's page asked
+    as that saved search, and Facebook ignored the day list, Dec 23 2026:
+    with 24h, 12 of 821 listings under a day old and the run stopped after
+    5 dry loads at ~14 cards; as a plain search ~15 of 24 a page) and sends it with the session's parameters,
     which never leave that script: way **B** copies them (and the headers)
     from Facebook's latest GraphQL request on the page, waiting for one
     until 5 s after the page has loaded (asked as the page opens, it gave
