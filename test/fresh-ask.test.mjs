@@ -17,6 +17,10 @@ const check = (cond, msg) => { console.log(`${cond ? "PASS" : "FAIL"}: ${msg}`);
 const HOME = "https://www.facebook.com/marketplace?page=fresh-home";
 try {
   const pop = await b.open(`chrome-extension://${b.extId}/popup.html`);
+  // each visit asks anew: the last one's answers aren't used again
+  // (test/picks-budget.test.mjs has that)
+  const openPage = b.open;
+  b.open = async (url) => { await b.ev(`chrome.storage.local.remove(["picksRun", "freshSent"])`, pop.sessionId); return openPage(url); };
   await sleep(500);
   const local = (key) => b.ev(`chrome.storage.local.get(${JSON.stringify(key)}).then((o) => o[${JSON.stringify(key)}] ?? null)`, pop.sessionId);
   // the debug report of the tab whose address contains `part`

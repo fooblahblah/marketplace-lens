@@ -53,13 +53,23 @@ const deep = Array.from({ length: 40 }, (_, i) => mk(7201 + i, `Deep bike ${i + 
 // "gappy bike": a page of 15, then an empty page that still says there is
 // a next one (Facebook's own search page got one, Dec 22 2026), then 10 more
 const gappy = Array.from({ length: 25 }, (_, i) => mk(7401 + i, `Gappy bike ${i + 1}`, 3600 + i * 7000));
+// "day bike", for "Listed within 24 hours": its three searches give different
+// listings. Newest first with the day list: 30 from the last 15 hours, then
+// padding; newest first of any age: 48 from 13 to 36.5 hours old, no end;
+// "Suggested": 10, one of them from each of the others.
+const dayNew = Array.from({ length: 30 }, (_, i) => mk(8101 + i, `Day bike ${i + 1}`, 600 + i * 1800));
+const dayAny = Array.from({ length: 48 }, (_, i) => mk(8201 + i, `Any day bike ${i + 1}`, 13 * 3600 + 300 + i * 1800));
+const daySuggested = [dayNew[3], dayAny[2], ...Array.from({ length: 8 }, (_, i) => mk(8301 + i, `Suggested day bike ${i + 1}`, 2000 + i * 9000))];
 const PAGED = new Set(["deep bike"]);
 export const FIXTURES = { "dirt bike": dirt, "deep bike": deep, "gappy bike": gappy, "mountain bike": mountain, "ktm": ktm, "dirt bike $": dirtDear,
-                          "emoto": emoto, "slow bike": slow, "odd bike": odd, "far bike": far, "photo bike": photoBike, "nothing": [] };
+                          "emoto": emoto, "slow bike": slow, "odd bike": odd, "far bike": far, "photo bike": photoBike, "nothing": [],
+                          "day bike": [...dayNew, ...dayAny, ...daySuggested.slice(2)] };
 // how long the mock waits before answering a search
 export const SEARCH_DELAY_MS = { "slow bike": 6000 };
 
 const padding = (k) => mk(990000 + k, `Plumber ${k}`, 60 + (k % 10) * 60, { place: "Aurora, CO" });
+// what Facebook answered (with a 200) once the account had searched too much (Dec 23 2026)
+export const RATE_LIMITED = JSON.stringify({ errors: [{ message: "Rate limit exceeded", severity: "CRITICAL", code: 1675004 }], extensions: { is_final: true } });
 const ERROR = JSON.stringify({ error: 1357004, errorSummary: "Sorry, something went wrong", errorDescription: "Please try again" });
 
 function fbListing(f, nowS) {
@@ -93,6 +103,13 @@ export function searchAnswer(params) {
   const nowS = Math.round(Date.now() / 1000);
   // Facebook's own "Suggested" order (no sort asked): 15 listings in no
   // order of age, and nothing after them
+  if (query === "day bike") {
+    const list = sort == null ? daySuggested : days == null ? dayAny : dayNew;
+    const edges = Array.from({ length: PAGE }, (_, i) => page * PAGE + i)
+      .map((k) => list[k] || (list === dayNew ? padding(k) : null)).filter(Boolean).map((f) => ({ node: { listing: fbListing(f, nowS) } }));
+    const more = sort != null;
+    return JSON.stringify({ data: { marketplace_search: { feed_units: { edges, page_info: { end_cursor: more ? "p" + (page + 1) : null, has_next_page: more } } } } });
+  }
   if (sort == null && query === "gappy bike") {
     const pages = [gappy.slice(0, 15), [], gappy.slice(15)];
     const edges = (pages[page] || []).map((f) => ({ node: { listing: fbListing(f, nowS) } }));

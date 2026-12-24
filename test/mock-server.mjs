@@ -7,7 +7,7 @@ import { mkdtempSync, readFileSync, existsSync } from "node:fs";
 import { createServer } from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SEARCH_QUERY, SEARCH_DELAY_MS, describeSearch, searchAnswer } from "./fresh-fixtures.mjs";
+import { SEARCH_QUERY, SEARCH_DELAY_MS, describeSearch, searchAnswer, RATE_LIMITED } from "./fresh-fixtures.mjs";
 
 // photosDir: also serve its files at https://scontent.xx.fbcdn.net/photos/<file>[?delay=<ms>]
 // (Facebook's photo host, for the image filter in this browser)
@@ -17,6 +17,7 @@ export function startMockServer(port = 8765, { photosDir } = {}) {
     "-keyout", join(dir, "key.pem"), "-out", join(dir, "cert.pem"), "-days", "1"], { stdio: "ignore" });
   const pages = join(import.meta.dirname, "pages");
   const searches = [];                // every Marketplace search request received (Fresh)
+  let limited = false;
   const server = createServer({ key: readFileSync(join(dir, "key.pem")), cert: readFileSync(join(dir, "cert.pem")) },
     (req, res) => {
       const path = req.url.split("?")[0];
@@ -43,7 +44,7 @@ export function startMockServer(port = 8765, { photosDir } = {}) {
           if (params.get("fb_api_req_friendly_name") === SEARCH_QUERY) {
             const asked = describeSearch(params);
             searches.push(asked);
-            answer = searchAnswer(params);
+            answer = limited ? RATE_LIMITED : searchAnswer(params);
             wait = SEARCH_DELAY_MS[asked.query] || 0;
           }
           if (answer == null) { res.writeHead(404); res.end(); return; }
@@ -68,6 +69,8 @@ export function startMockServer(port = 8765, { photosDir } = {}) {
     });
   server.listen(port);
   return { url: (name) => `https://www.facebook.com/marketplace/category/${name}`, close: () => server.close(), searches,
+           // from now on (or no longer) every search is answered "Rate limit exceeded"
+           limit: (on) => { limited = on; },
            chromeArgs: ["--ignore-certificate-errors", `--host-resolver-rules=MAP www.facebook.com 127.0.0.1:${port}, MAP scontent.xx.fbcdn.net 127.0.0.1:${port}`],
            // every host is the mock: nothing leaves this machine (a test that
            // turns the image filter on would otherwise start the model's download)

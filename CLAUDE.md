@@ -92,7 +92,8 @@ the features; this file is the working context.
   hidden tab); a wake-up and a new load marker run it at once (`compactNow`).
   On a mock feed of 840 listings (`lab/growth-profile.mjs`) this took the
   extension's time per listing from 1.7-1.9 ms to 1.0-1.2 ms (Dec 22 2026).
-- **My picks** (`picks.js`, `picks-pool.js`, `fresh-request.js`; spec and
+- **My picks** (`picks.js`, `picks-pool.js`, `picks-plan.js`,
+  `fresh-request.js`; spec and
   plan in `docs/superpowers/`, 2026-12-22-fresh-feed): on the home page
   (`/marketplace`, `/marketplace/` or `/marketplace/<place id>/`, no
   `query`: Facebook's "Marketplace" link leads to the numeric one once a
@@ -106,6 +107,22 @@ the features; this file is the working context.
   and draws them newest first in its own grid (`#mplens-picks`). The owner
   chose this over the date-sorted "Fresh" view after the measurements below;
   Fresh (newest-first searches merged, the spec's Design) is not built.
+  - Which search next (`picks-plan.js`, one plan a word): with "Listed
+    within" a day or less, newest first with the day list (4 pages at most),
+    then newest first without one (4, or until most of a page is older than
+    "Listed within"), then "Suggested" (7); one page of one of them a word
+    each load, so an opening is still one request a word. Otherwise
+    "Suggested" alone, without a cap (longer spans weren't measured).
+  - Facebook's limit on searches (see Measured): `askFresh` counts every
+    search sent, all tabs (storage.local `freshSent`), and sends at most
+    `HOUR_CAP` (90) an hour. "Rate limit exceeded", in an answer to My picks
+    or to Facebook's own search page, sets `freshLimited`: nothing is sent
+    until Facebook's search page gets listings again, or a day has passed;
+    Check again tries one search. It isn't a refusal of the recipe. An
+    opening within 15 minutes with the same words and "Listed within" uses
+    the last answers (storage.local `picksRun`, with each word's place in
+    its searches); while nothing may be sent, answers up to a day old
+    (`test/picks-budget.test.mjs`).
   - Asking: on a search page `page-hooks.js` notes Facebook's search request
     (`CometMarketplaceSearchContentPaginationQuery`): the "recipe" = `doc_id`,
     `variables` and three more keys, no tokens (event `mplens-fresh-recipe` →
@@ -316,8 +333,8 @@ the features; this file is the working context.
 Headless Chrome over CDP (`test/cdp.mjs`, no dependencies), with an HTTPS mock
 of www.facebook.com and of Facebook's photo host (`test/mock-server.mjs`,
 `test/pages/*.html`). Run with node, e.g. `node test/holes.test.mjs`.
-- `fresh-request`, `picks-pool` (plain node, no browser), `fresh-ask`, `picks`,
-  `picks-edge` (mock search answers: `test/fresh-fixtures.mjs`; home page
+- `fresh-request`, `picks-pool`, `picks-plan` (plain node, no browser),
+  `fresh-ask`, `picks`, `picks-edge`, `picks-budget` (mock search answers: `test/fresh-fixtures.mjs`; home page
   `test/pages/fresh-home.html` at `/marketplace?page=fresh-home`),
   `picks-engine` (the real model: needs `vendor/` and `lab/photos/`, else
   prints SKIP; passed on WebGPU here Dec 22 2026). `picks-edge` has the
@@ -459,7 +476,26 @@ also saves a structure report to `chrome.storage.local` (`debugReport`).
     are in cents). Category ids don't separate dirt bikes from cars;
     single-day requests don't isolate that day.
 
+  - The three searches compared at 24 h (Dec 24 2026, one run a word,
+    title matches under 24 h old, 24 listings a page). "mountain bike":
+    "Suggested" with the day list 25 in 12 pages (none after the 7th),
+    newest first with it 29 in 4, newest first without it 33 in 3 (its
+    pages: up to 17 h, 21 h, 26 h old); together 50. "dirt bike": newest
+    first with the day list 27 in 4 pages, without it 24 (12, 9, 3, 0 a
+    page), 9 in both. Without the day list the order skips many of the last
+    hours' listings; with it, it is the other way round. "Suggested"
+    without the day list, cut to 24 h here (Dec 23): 6 and 8 in 12 pages
+    against 36 and 42 with it.
+  - The limit (Dec 23 2026): "Rate limit exceeded" (HTTP 200, no listings)
+    after an estimated 300-400 searches in about two hours, mostly probes;
+    Facebook's own search page was refused too (and retries for ever), Today's
+    picks wasn't; it lasted about 24 h. Keep probes to tens of requests.
+  - A narrow word with nothing new ("husqvarna 250" at 24 h) gets other
+    brands' bikes from Facebook, and they pass the interests: nothing
+    compares a title with the search word.
+
 ## Open ideas (not started)
+- My picks: a word in quotes (`"husqvarna" 250`) must be in the title.
 - Fresh: newest-first searches merged by date as a third tab next to My
   picks (the spec's Design; price bands reach past the ~100-result cap).
 - Why My picks' "Suggested" paging stopped after 2-3 pages (Dec 22 2026)

@@ -3,19 +3,20 @@
  *
  * On Marketplace's home page a switch sits above Facebook's grid:
  * "My picks | Today's picks". My picks asks Facebook one search per search
- * word (the "My searches" setting), all at once, in Facebook's own
- * "Suggested" order: about 15 on-topic listings a word, in a second or two
- * (Today's picks: ~12 mostly unrelated listings every ~2.5 s). The pooled
- * listings (picks-pool.js) are drawn newest first in a grid of this
- * script's own, each one only after every filter has passed it
+ * word (the "My searches" setting), all at once (which search, and which
+ * page of it next: picks-plan.js; Today's picks gives ~12 mostly unrelated
+ * listings every ~2.5 s). The pooled listings (picks-pool.js) are drawn
+ * newest first in a grid of this script's own, each one only after every filter has passed it
  * (MPLENS_CORE.judge in content.js), so nothing is shown and then taken
  * away, and a drawn card never moves. Facebook's own grid is hidden
  * meanwhile, and stops loading.
  *
  * Facebook is asked only when My picks is opened (the switch, or a visit
  * with My picks selected last time), with the tab in front; never on a
- * timer or in the background. The requests are sent by page-hooks.js; the
- * session's parameters never reach this script.
+ * timer or in the background. Opened again within REUSE_MS it uses the
+ * same answers, and content.js (askFresh) caps the searches an hour and
+ * stops them once Facebook says the account is limited. The requests are
+ * sent by page-hooks.js; the session's parameters never reach this script.
  *
  * Text from Facebook is drawn with textContent only; photos are loaded only
  * from Facebook's photo host. A card is a div, not a link to
@@ -25,7 +26,8 @@
   "use strict";
   const core = globalThis.MPLENS_CORE;
   const createPool = globalThis.MPLENS_PICKS_POOL && globalThis.MPLENS_PICKS_POOL.createPool;
-  if (!core || !createPool) return;
+  const { createPlan } = globalThis.MPLENS_PICKS_PLAN || {};
+  if (!core || !createPool || !createPlan) return;
 
   const root = document.documentElement;
   const CARD_W = 242;                // a card's least width when Facebook's can't be measured
@@ -49,10 +51,9 @@
   const MORE_AHEAD_PX = 1500;
   // this many loads in a row that drew nothing (all filtered out): wait for a click
   const DRY_LOADS = 5;
-  // Facebook's own search page got a page with no listings that still said
-  // there was a next one, and asked on (Dec 22 2026); a search stops only
-  // after this many such pages in a row
-  const EMPTY_PAGES = 3;
+  // Opened again this soon (a reload, another tab): the last answers, not
+  // new searches. While none may be sent, older ones do too (a day at most).
+  const REUSE_MS = 15 * 60 * 1000, KEEP_MS = 24 * 3600 * 1000;
 
   let on = false;                    // My picks selected (chrome.storage.local "picksOn")
   let loaded = false;
@@ -68,6 +69,7 @@
                       "imageLearnedOff", "imageInterestsOn", "imageInterests", "imageAvoid", "interestJudge",
                       "imageThreshold", "imageSimilarity"];
   const judgeSig = () => { const s = core.settings(); return core.rulesKey() + JSON.stringify(JUDGE_KEYS.map((k) => s[k])); };
+  let saved = null;                  // the last run's answers, any tab's (storage.local "picksRun")
   let look = null;                   // { t: when My picks was last opened, mark: what "new" is counted from } ("picksLook")
   let pillShown = "";
 
@@ -90,7 +92,8 @@
   againEl.addEventListener("click", (e) => {
     e.stopPropagation();
     if (!on || !run || !run.done || !core.isHome()) return;
-    start(true);
+    if (usedUp()) run.refusedAgain = true;               // (render says so)
+    else start(true);
     render();
   });
   bar.append(statusEl, againEl);
@@ -182,12 +185,46 @@
     return out;
   };
 
+  // the hour's searches are used up (while Facebook is limiting the account
+  // Check again may still try one)
+  const usedUp = () => { const b = core.budget(); return !b.left && !b.limited; };
+
+  // The last answers instead of new ones, all of them newest first; the
+  // searches go on from the page they had got to.
+  function reuse(r) {
+    const s = saved, age = s ? Date.now() - s.at : -1, mayAsk = core.budget().left > 0;
+    if (!s || !Array.isArray(s.answers) || !Array.isArray(s.listings) || age < 0 || (s.partial && mayAsk) ||
+        age > (mayAsk ? REUSE_MS : KEEP_MS) || s.days !== r.days || s.terms.join("\n") !== r.terms.join("\n")) return false;
+    r.at = s.at;
+    r.retry = !!s.partial;
+    r.reused = true;
+    r.pool = createPool({ terms: r.terms, waitMs: 0 });
+    for (const term of r.terms) {
+      const a = s.answers.find((x) => x.term === term) || { plan: null, error: "not asked" };
+      const plan = createPlan({ recency: r.days, state: a.plan });
+      if (!a.plan) plan.stop();
+      r.answers.push({ term, plan, ms: null, way: null, tried: [], error: a.error || null, pageInfos: null, sent: null, pages: [] });
+      r.pool.add(term, { listings: s.listings.filter((l) => l.terms.includes(term)), error: a.error });
+    }
+    r.ready = r.done = true;
+    step(r);
+    return true;
+  }
+  // for the next opening (partial: some of its searches were never sent)
+  function keep(r) {
+    if (!core.isHome() || !r.pool.status().some((s) => s.state === "ok" || s.state === "empty")) return;
+    saved = { at: r.at, partial: r.retry, terms: r.terms, days: r.days, listings: r.queue,
+              answers: r.answers.map((a) => ({ term: a.term, error: a.error, plan: a.plan.state() })) };
+    try { chrome.storage.local.set({ picksRun: saved }); } catch (e) {}
+  }
+
   // again: "Check again". What is drawn stays until the new answers' first
   // card is ready, so the page is never empty in between.
   function start(again = false) {
     const words = searchWords(), terms = words.slice(0, MAX_WORDS);
     const now = Date.now();
     const mark = again && run ? run.mark : look ? (now - look.t < LOOK_KEEP_MS ? look.mark ?? null : look.t) : null;
+    const before = run;
     const r = run = { id: ++runSeq, terms, pool: null, queue: [], next: 0, cards: 0, leftOut: [], repeats: new Set(),
                       ready: false, done: false, at: now, answers: [], problem: null,
                       waitSince: 0, warm: 0, cleared: !again, mark,
@@ -198,21 +235,26 @@
     if (!core.hasRecipe()) { r.problem = "no-recipe"; r.ready = r.done = true; clearOld(r); return; }
     look = { t: now, mark };
     try { chrome.storage.local.set({ picksLook: look }); } catch (e) {}
+    if (!again && reuse(r)) return;
+    const b = core.budget();
+    if (!b.left && !(again && b.limited)) { r.problem = b.limited ? "limited" : "hour"; r.ready = r.done = true; clearOld(r); return; }
     r.pool = createPool({ terms, waitMs: POOL_WAIT_MS });
     setTimeout(() => step(r), POOL_WAIT_MS + 50);
-    askAll(r);
+    askAll(r, b.limited ? before : null);
   }
 
-  async function askAll(r) {
+  // before: the run to go back to if Facebook is still limiting the account
+  async function askAll(r, before) {
+    const trying = core.budget().limited > 0;
     const one = async (term) => {
-      const t0 = performance.now();
+      const t0 = performance.now(), plan = createPlan({ recency: r.days });
       // nothing is sent once the page has been left or the tab hidden
-      const a = core.isHome() && !document.hidden ? await core.ask({ query: term, sort: "suggested" })
+      const a = core.isHome() && !document.hidden ? await core.ask({ query: term, ...plan.ask(), probe: trying })
         : { way: null, tried: [], listings: [], error: "left the page" };
       if (run !== r) return a;                    // switched off or asked again meanwhile: dropped
-      // (cursor: where the search's next page starts; kept here only)
-      r.answers.push({ term, ms: Math.round(performance.now() - t0), way: a.way, tried: a.tried, error: a.error || null,
-                       hasNext: !!a.hasNext && !!a.endCursor, cursor: a.endCursor || null, pageInfos: a.pageInfos || null, sent: a.sent || null,
+      if (a.error) plan.stop(); else plan.got(a);
+      r.answers.push({ term, plan, ms: Math.round(performance.now() - t0), way: a.way, tried: a.tried, error: a.error || null,
+                       pageInfos: a.pageInfos || null, sent: a.sent || null,
                        pages: [] });
       r.pool.add(term, { listings: a.listings, error: a.error });
       r.ready = true;
@@ -220,10 +262,11 @@
       return a;
     };
     let rest = r.terms;
-    if (!core.way()) {
-      // which way of getting the session's parameters works isn't known yet:
-      // one search finds out (it may take several requests), and if none
-      // does, the others aren't sent at all
+    if (!core.way() || trying) {
+      // which way of getting the session's parameters works isn't known yet
+      // (or whether Facebook answers searches again): one search finds out
+      // (it may take several requests), and if none does, the others aren't
+      // sent at all
       const first = await one(r.terms[0]);
       if (run !== r) return;
       rest = r.terms.slice(1);
@@ -239,20 +282,24 @@
     // meanwhile, no request of Facebook's to copy from yet): the searches
     // are asked again when the page is next come to.
     r.retry = r.answers.some((a) => a.error && !(a.tried || []).some((t) => t.status != null));
-    const st = r.pool.status();
-    // Facebook answered every search, and none with a result or "nothing found"
-    if (!st.some((s) => s.state === "ok" || s.state === "empty") &&
-        r.answers.some((a) => (a.tried || []).some((t) => t.status != null))) core.refused();
+    const st = r.pool.status(), limited = core.budget().limited;
+    const none = !st.some((s) => s.state === "ok" || s.state === "empty");
+    // still limited: what was there stays
+    if (none && limited && before && before.cards) { run = before; before.stale = r.stale || before.stale; render(); return; }
+    // Facebook answered every search, and none with a result or "nothing
+    // found" (a limited account isn't the recipe's fault)
+    if (none && !limited && r.answers.some((a) => (a.tried || []).some((t) => t.status != null))) core.refused();
     step(r);
+    keep(r);
   }
 
-  const anyMore = (r) => r.answers.some((a) => a.hasNext && a.cursor);
+  const anyMore = (r) => r.answers.some((a) => a.plan.ask());
   // More: the next page of each search that has one. What comes is drawn
   // after what is there, newest first among itself; a listing already had
   // isn't taken again.
   async function askMore(r) {
-    const next = r.answers.filter((a) => a.hasNext && a.cursor);
-    if (!next.length) return;
+    const next = r.answers.filter((a) => a.plan.ask()).slice(0, core.budget().left);
+    if (!next.length) { render(); return; }
     // loads in a row that drew nothing
     if (r.loads) r.dry = r.cards === r.drawnAtLoad ? r.dry + 1 : 0;
     if (r.dry >= DRY_LOADS) { render(); return; }
@@ -263,15 +310,12 @@
     const have = new Set(r.queue.map((l) => l.id)), found = [];
     await Promise.all(next.map(async (a) => {
       if (!core.isHome() || document.hidden) return;
-      const t0 = performance.now();
-      const b = await core.ask({ query: a.term, sort: "suggested", cursor: a.cursor });
+      const t0 = performance.now(), what = a.plan.ask();
+      const b = await core.ask({ query: a.term, ...what });
       if (run !== r || b.error === "left the page") return;
-      a.pages.push({ ms: Math.round(performance.now() - t0), listings: b.listings.length, new: b.listings.filter((l) => !have.has(l.id)).length,
+      a.plan.got(b);
+      a.pages.push({ source: what.source, ms: Math.round(performance.now() - t0), listings: b.listings.length, new: b.listings.filter((l) => !have.has(l.id)).length,
                      hasNext: !!b.hasNext, error: b.error || null, pageInfos: b.pageInfos || null, sent: a.pages.length ? undefined : b.sent || null });
-      // an error, no next page, or several empty pages in a row: no more of this search
-      a.empty = b.listings.length ? 0 : (a.empty || 0) + 1;
-      a.hasNext = !b.error && !!b.hasNext && !!b.endCursor && a.empty < EMPTY_PAGES;
-      a.cursor = a.hasNext ? b.endCursor : null;
       for (const l of b.listings) if (!have.has(l.id)) { have.add(l.id); found.push({ ...l, terms: [a.term] }); }
     }));
     if (run !== r) return;
@@ -279,13 +323,14 @@
     found.sort((x, y) => (y.t == null ? -Infinity : y.t) - (x.t == null ? -Infinity : x.t));
     for (const l of found) r.queue.push(l);
     step(r);
+    keep(r);
   }
   // the end of the grid is near the screen (or still is, after a load)
   function moreNear() {
     const r = run;
     // (search words changed: more waits for Check again)
     if (!on || !r || !r.done || r.problem || r.stale || !r.cleared || r.moreBusy || r.next < r.queue.length) return;
-    if (!core.isHome() || document.hidden || !el.isConnected || !anyMore(r) || r.dry >= DRY_LOADS) return;
+    if (!core.isHome() || document.hidden || !el.isConnected || !anyMore(r) || r.dry >= DRY_LOADS || !core.budget().left) return;
     if (endEl.getBoundingClientRect().top > innerHeight + MORE_AHEAD_PX) return;
     askMore(r);
   }
@@ -431,11 +476,15 @@
     const st = r.pool ? r.pool.status() : [];
     const waiting = !r.done || r.next < r.queue.length || r.moreBusy;
     const more = r.done && !r.problem && r.cleared && anyMore(r);
+    const budget = core.budget(), hourText = `My picks makes at most ${budget.cap} searches an hour, to stay clear of Facebook's limit`;
     endEl.hidden = !(r.done && !r.problem && r.cleared && r.cards > 0);
-    moreEl.hidden = !(more && r.dry >= DRY_LOADS);
+    moreEl.hidden = !(more && !budget.limited && (r.dry >= DRY_LOADS || !budget.left));
     moreEl.disabled = waiting;
-    endText.textContent = more ? (r.dry >= DRY_LOADS ? "Nothing new passed your filters lately." : "")
-      : waiting ? "" : "That's everything Facebook has for your searches.";
+    endText.textContent = more ? (budget.limited ? "Facebook is limiting searches on your account, so My picks has stopped asking for more. This can last a day."
+        : !budget.left ? `${hourText}. More after ${clock(budget.again)}.`
+        : r.dry >= DRY_LOADS ? "Nothing new passed your filters lately." : "")
+      : waiting ? "" : r.answers.some((a) => a.plan.capped()) ? "That's as far as My picks looks for these searches."
+      : "That's everything Facebook has for your searches.";
     const failed = st.filter((s) => s.state === "error").map((s) => `"${s.term}"`);
     let status;
     const unchecked = gridEl.querySelectorAll(".mplens-pick[data-unchecked]").length;
@@ -453,6 +502,8 @@
         status = `The image filter isn't working: ${which} checked · ` + status;
       }
     }
+    if (!r.problem && r.done && budget.limited) status = "Facebook is limiting searches on your account · " + status;
+    else if (!r.problem && r.refusedAgain && !budget.left) status = `${hourText}: Check again after ${clock(budget.again)} · ` + status;
     // search words (or how far back to look) changed: Facebook is asked only on a click
     if (r.stale) status = "Your searches changed: click Check again" + (status ? " · " + status : "");
     againEl.classList.toggle("mplens-picks-stale", r.stale);
@@ -461,14 +512,19 @@
 
     // nothing to show: say why, with Facebook's own searches to fall back on
     let note = "", links = [];
+    const limitedNote = "Facebook is limiting searches on your account, so My picks isn't asking for now. This can last a day. " +
+      "Once one of these shows listings, scroll it once and come back (or click Check again to try one search).";
     if (r.problem && r.stale) note = "Your searches changed: click Check again.";
     else if (r.problem === "no-words") note = "Add search words under My searches in the settings.";
     else if (r.problem === "no-recipe") {
       note = "My picks needs to see one Facebook search first: open one of these, scroll once, then come back.";
       links = r.terms;
-    } else if (!waiting && !r.cards) {
+    } else if (r.problem === "limited") { note = limitedNote; links = r.terms; }
+    else if (r.problem === "hour") { note = `${hourText}. Check again after ${clock(budget.again)}.`; links = r.terms; }
+    else if (!waiting && !r.cards) {
       const err = st.find((s) => s.error);
       if (r.leftOut.length) note = `None of the ${r.leftOut.length} listings found passed your filters.`;
+      else if (failed.length === st.length && budget.limited) note = limitedNote;
       else if (failed.length === st.length) note = `My picks couldn't get listings from Facebook${err ? ` (${err.error})` : ""}.`;
       else note = "No listings for your searches.";
       links = r.terms;
@@ -595,10 +651,11 @@
     // asked only with the tab in front (page-hooks.js sends nothing otherwise)
     if (on && !document.hidden) {
       // what stopped the last try is gone: a search has been seen since, or search words added
-      const unstuck = arrived && run && ((run.problem === "no-recipe" && core.hasRecipe()) || (run.problem === "no-words" && searchWords().length));
+      const unstuck = arrived && run && ((run.problem === "no-recipe" && core.hasRecipe()) || (run.problem === "no-words" && searchWords().length) ||
+        ((run.problem === "limited" || run.problem === "hour") && core.budget().left > 0));
       if (!run || unstuck) start();
       // some of its searches were never sent: asked again, what is drawn staying meanwhile
-      else if (arrived && run.done && run.retry) start(true);
+      else if (arrived && run.done && run.retry && core.budget().left > 0) start(true);
     }
     // settings may have changed while another page was open
     if (arrived && run) settingsNow(run);
@@ -643,10 +700,10 @@
       searches: st.map((s) => {
         const a = r.answers.find((x) => x.term === s.term) || {};
         return { term: s.term, state: s.state, listings: s.listings, error: s.error, ms: a.ms ?? null, way: a.way ?? null,
-                 hasNext: a.hasNext ?? null, pageInfos: a.pageInfos ?? null, sent: a.sent ?? null, morePages: a.pages || [], tried: (a.tried || []).map((t) => ({ way: t.way, status: t.status, ms: t.ms, listings: t.listings, error: t.error })) };
+                 hasNext: a.plan ? !!a.plan.ask() : null, next: a.plan ? (a.plan.ask() || {}).source ?? null : null, pageInfos: a.pageInfos ?? null, sent: a.sent ?? null, morePages: a.pages || [], tried: (a.tried || []).map((t) => ({ way: t.way, status: t.status, ms: t.ms, listings: t.listings, error: t.error })) };
       }),
       drawn: r.cards, leftOut: left, unchecked: gridEl.querySelectorAll(".mplens-pick[data-unchecked]").length,
-      searchWords: r.words, retry: r.retry, days: r.days, loads: r.loads, dry: r.dry,
+      searchWords: r.words, reused: !!r.reused, retry: r.retry, days: r.days, loads: r.loads, dry: r.dry,
       // what is still drawn below My picks: large boxes, outermost only (no
       // text of the page; Facebook's own labels such as "Loading...")
       below: (() => {
@@ -697,8 +754,10 @@
   // ids null: every listing's verdict may have changed (photos go for checking again)
   core.onRecheck((ids) => { if (!run) return; if (!ids) run.warm = 0; step(run); });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) sync(true); });
-  chrome.storage.local.get(["picksOn", "picksLook"]).then((o) => {
+  chrome.storage.onChanged.addListener((changes, area) => { if (area === "local" && changes.picksRun) saved = changes.picksRun.newValue || null; });
+  chrome.storage.local.get(["picksOn", "picksLook", "picksRun"]).then((o) => {
     on = !!o.picksOn;
+    saved = o.picksRun || null;
     if (o.picksLook && typeof o.picksLook.t === "number") look = o.picksLook;
     loaded = true;
     sync(true);

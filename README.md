@@ -21,14 +21,15 @@ While the strict radius is geocoding cities, the pill spins and reads **"filteri
 
 Facebook's "Today's picks" loads about a dozen mostly unrelated listings every few seconds. **My picks** is a second view of Marketplace's home page, picked with the switch in the extension's pill (top right) while you're on the home page: `My picks | Today's` (your choice is remembered). Above the listings: how many there are, when they were checked, and **Check again**.
 
-- It runs each of your **My searches** (settings → My picks; one per line, e.g. `dirt bike`, `mountain bike`, `ktm 300`) as a Facebook search, all at once, and shows the results together, newest first. Scrolling near the end asks Facebook for each search's next page, as its own feed does. If "Listed within" is set, only listings that recent are asked for. The answers take a second or two; with the image filter on, the photos are then checked before anything is drawn. Up to 8 searches are used.
+- It runs each of your **My searches** (settings → My picks; one per line, e.g. `dirt bike`, `mountain bike`, `ktm 300`) as a Facebook search, all at once, and shows the results together, newest first. Scrolling near the end asks Facebook for each search's next page, as its own feed does. If "Listed within" is set, only listings that recent are shown. The answers take a second or two; with the image filter on, the photos are then checked before anything is drawn. Up to 8 searches are used.
 - Every filter applies before a listing is drawn, including the image filter and your interests, so nothing appears and then vanishes. What was left out is in the pill's "hidden" list, with the reason and a Show button.
 - The pill counts the listings posted since you last looked ("n new").
 - × dismisses a listing as on Facebook's grid. A click opens the listing in a new tab.
 - Facebook is asked when you open My picks, click **Check again**, or scroll near the end: one request per search (the very first time, up to four for the first search while it finds out what Facebook accepts). Never on a timer or in the background. If Facebook refuses the searches, nothing more is sent until you have run a search on Facebook yourself again. Changing a filter judges again what is already there; changing your searches waits for Check again.
+- Facebook limits how many searches an account can make; go over it and all searching stops working, Facebook's own search page included, for about a day. So My picks uses the same answers again when you come back within 15 minutes (Check again asks anew), makes at most 90 searches an hour, and stops as soon as Facebook says "Rate limit exceeded". It starts again once a search page on Facebook shows listings.
 - The first time, My picks needs to have seen one Facebook search: search for anything from Marketplace's search box, scroll once, then go back to the home page. (It learns what Facebook's search request looks like from that, and keeps it in this browser.)
 
-It uses Facebook's own "Suggested" order. Sorted newest first, Facebook's searches return about 100 results that are only loosely related to the words, then unrelated new listings, so that order isn't used.
+It uses Facebook's own "Suggested" order. With "Listed within" at 24 hours or less, each search is asked in two more ways first: newest first among the last day's listings, and newest first among all of them. Each way finds recent listings the others miss (in one test, 50 mountain bikes instead of 25). Facebook fills up all of these with loosely related listings when it runs short of matches, so a search for one brand also brings others; your filters and interests decide what is shown.
 
 ## Filtering vs. re-querying (how it works)
 
@@ -123,7 +124,7 @@ Both counts, with buttons to clear each, are in the **Hidden listings** section 
 | `content.css` | Hides filtered cards + styles the badge |
 | `page-hooks.js` | Runs in the page's own context: keeps Facebook loading when hidden cards leave gaps; sends My picks' searches |
 | `fresh-request.js` | Builds a Marketplace search request from a learned one and reads its answer |
-| `picks.js`, `picks-pool.js` | My picks: the home page's switch and grid; pooling the searches' answers |
+| `picks.js`, `picks-pool.js`, `picks-plan.js` | My picks: the home page's switch and grid; pooling the searches' answers; which page of which search to ask next |
 | `background.js` | Service worker: geocoding (caches city → lat/lon) and image filter requests |
 | `engine/`, `offscreen.html` | The image filter: the model on this computer's graphics chip |
 | `model/`, `vendor/` | The image filter's adapter files, and its runtime (`vendor/`: `scripts/fetch-vendor.sh`) |

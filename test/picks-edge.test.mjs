@@ -37,6 +37,11 @@ const FAKE = `(() => {
 })()`;
 try {
   const pop = await b.open(`chrome-extension://${b.extId}/popup.html`);
+  // each visit asks anew: the last one's answers aren't used again, and the
+  // hour's searches don't run out (test/picks-budget.test.mjs has those)
+  const openPage = b.open;
+  const anew = () => b.ev(`chrome.storage.local.remove(["picksRun", "freshSent"])`, pop.sessionId);
+  b.open = async (url) => { if (/page=fresh-home/.test(url)) await anew(); return openPage(url); };
   await sleep(500);
   const store = (area, o) => b.ev(`chrome.storage.${area}.set(${JSON.stringify(o)})`, pop.sessionId);
   const local = (key) => b.ev(`chrome.storage.local.get(${JSON.stringify(key)}).then((o) => o[${JSON.stringify(key)}] ?? null)`, pop.sessionId);
@@ -131,6 +136,7 @@ try {
   await store("sync", { mySearches: ["dirt bike", "mountain bike"] });
   const front = await b.open("about:blank");
   before = server.searches.length;
+  await anew();
   const { targetId } = await b.send("Target.createTarget", { url: HOME, background: true });
   const bg = { targetId, sessionId: (await b.send("Target.attachToTarget", { targetId, flatten: true })).sessionId };
   await sleep(500);
@@ -208,7 +214,7 @@ try {
   const ageOf = (id) => { for (const list of Object.values(FIXTURES)) for (const f of list) if (f.id === id) return f.ageS; };
   got = await ids(page);
   const pillText = await b.ev(`(document.querySelector("#mplens-launcher .mplens-count") || {}).textContent || ""`, page.sessionId);
-  check(server.searches.slice(before).every((x) => String(x.days).split(";").length === 2) && got.length >= 10 && got.every((id) => ageOf(id) < 4 * 3600) && /\b4h\b/.test(pillText),
+  check(server.searches.slice(before).every((x) => x.sort === "CREATION_TIME_DESCEND" && x.days === null || String(x.days).split(";").length === 2) && got.length >= 10 && got.every((id) => ageOf(id) < 4 * 3600) && /\b4h\b/.test(pillText),
         `"Listed within" 4 hours: a day asked of Facebook, only listings under 4 hours drawn, the pill says 4h (${got.length} cards, oldest ${Math.max(...got.map(ageOf))} s; ${JSON.stringify(server.searches.slice(before).map((x) => x.days))}; ${pillText})`);
   await close(page);
   await store("sync", { recency: 0 });

@@ -23,6 +23,11 @@ const pooled = (...terms) => {
 };
 try {
   const pop = await b.open(`chrome-extension://${b.extId}/popup.html`);
+  // each visit asks anew: the last one's answers aren't used again, and the
+  // hour's searches don't run out (test/picks-budget.test.mjs has those)
+  const openPage = b.open;
+  const anew = () => b.ev(`chrome.storage.local.remove(["picksRun", "freshSent"])`, pop.sessionId);
+  b.open = async (url) => { if (/page=fresh-home/.test(url)) await anew(); return openPage(url); };
   await sleep(500);
   const store = (area, o) => b.ev(`chrome.storage.${area}.set(${JSON.stringify(o)})`, pop.sessionId);
   const local = (key) => b.ev(`chrome.storage.local.get(${JSON.stringify(key)}).then((o) => o[${JSON.stringify(key)}] ?? null)`, pop.sessionId);
@@ -194,7 +199,7 @@ try {
   before = server.searches.length;
   page = await b.open(HOME);
   await sleep(4000);
-  got = await ids(page);
+  got = (await ids(page)).filter((id) => id < "990000");      // (newest first goes on with unrelated listings)
   check(got.join(" ") === "7101" && String((server.searches[before] || {}).days).split(";").length === 2,
         `"Listed within 24 hours": the older listing is left out, and the search asks for 2 days (${got.join(" ")}; ${(server.searches[before] || {}).days})`);
   await close(page);

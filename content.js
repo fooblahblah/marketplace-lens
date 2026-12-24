@@ -291,13 +291,15 @@
   async function loadState() {
     const [s, local] = await Promise.all([
       chrome.storage.sync.get(DEFAULTS),
-      chrome.storage.local.get(["geoCenter", "dismissed", "allowed", "ruleCache", "learnedCache", "freshRecipe", "freshWay", "freshDoubt", "freshOwn", "picksOn"])
+      chrome.storage.local.get(["geoCenter", "dismissed", "allowed", "ruleCache", "learnedCache", "freshRecipe", "freshWay", "freshDoubt", "freshOwn", "freshSent", "freshLimited", "picksOn"])
     ]);
     picksSelected = !!local.picksOn;
     freshRecipe = local.freshRecipe || null;
     freshWay = local.freshWay || null;
     freshDoubt = !!local.freshDoubt;
     if (Array.isArray(local.freshOwn)) freshOwn = local.freshOwn;
+    if (Array.isArray(local.freshSent)) freshSent = local.freshSent;
+    freshLimited = local.freshLimited || 0;
     settings = { ...DEFAULTS, ...s };
     const lc = local.learnedCache;
     if (lc && lc.engine === "browser" && Array.isArray(lc.list)) {     // not the old GPU server's
@@ -410,6 +412,8 @@
     if (changes.freshRecipe) freshRecipe = changes.freshRecipe.newValue || null;
     if (changes.freshWay) freshWay = changes.freshWay.newValue || null;
     if (changes.freshDoubt) freshDoubt = !!changes.freshDoubt.newValue;
+    if (changes.freshSent) freshSent = changes.freshSent.newValue || [];
+    if (changes.freshLimited) freshLimited = changes.freshLimited.newValue || 0;
     if (changes.geoCenter) {
       center = changes.geoCenter.newValue || null;
       settingsChanged();
@@ -474,6 +478,8 @@
     let o;
     try { o = JSON.parse(e.detail); } catch (err) { return; }
     if (!o || typeof o !== "object") return;
+    if ((o.errors || []).some((x) => RATE_LIMIT.test(x))) setLimited(true);
+    else if (o.listings > 0) setLimited(false);
     freshOwn = [...freshOwn, { at: Date.now(), ...o }].slice(-12);
     try { chrome.storage.local.set({ freshOwn }); } catch (err) {}
   });
@@ -484,6 +490,35 @@
   // page-hooks.js, which sends My picks' searches only from here). Not search,
   // item, category or your own pages.
   const onHome = () => /^\/marketplace(?:\/\d+)?\/?$/.test(location.pathname) && !new URL(location.href).searchParams.has("query");
+
+  // Facebook limits how many searches an account makes. On Dec 23 2026 the
+  // owner's was refused ("Rate limit exceeded", a 200 with no listings, on
+  // Facebook's own search page too) for about a day, after several hundred in
+  // about two hours. So: at most HOUR_CAP an hour, all tabs together (six
+  // search words, every page picks-plan.js allows them: 90), and none once
+  // Facebook has said so, until a search page of Facebook's own shows
+  // listings again, a try with Check again (probe) is answered, or LIMIT_MS
+  // have passed.
+  const HOUR_MS = 3600000, HOUR_CAP = 90, LIMIT_MS = 24 * HOUR_MS;
+  const RATE_LIMIT = /rate limit/i;
+  let freshSent = [];                // when each search was sent, the last hour's (storage.local "freshSent")
+  let freshLimited = 0;              // when Facebook last refused one for the limit; 0: it isn't ("freshLimited")
+  function setLimited(on) {
+    if (!on && !freshLimited) return;
+    freshLimited = on ? Date.now() : 0;
+    try { if (on) chrome.storage.local.set({ freshLimited }); else chrome.storage.local.remove("freshLimited"); } catch (err) {}
+  }
+  function saveSent(list) {
+    freshSent = list.filter((t) => t > Date.now() - HOUR_MS).sort((a, b) => a - b);
+    try { chrome.storage.local.set({ freshSent }); } catch (err) {}
+  }
+  // left: how many may be sent now; again: when the next may, once the hour's are used up
+  function freshBudget() {
+    const now = Date.now(), sent = freshSent.filter((t) => t > now - HOUR_MS);
+    const limited = freshLimited && now - freshLimited < LIMIT_MS ? freshLimited : 0;
+    return { cap: HOUR_CAP, sent: sent.length, limited, left: limited ? 0 : Math.max(0, HOUR_CAP - sent.length),
+             again: sent.length >= HOUR_CAP ? sent[sent.length - HOUR_CAP] + HOUR_MS : now };
+  }
 
   const FRESH_ANSWER_MS = 90000;     // page-hooks.js may wait a minute for a request of Facebook's to copy from
   const freshWaiting = new Map();    // reqId -> resolve
@@ -498,33 +533,45 @@
   // own order); price [low, high] in cents (a price band). Resolves with
   // page-hooks.js's answer: { way, tried, listings, endCursor, hasNext,
   // empty, error }; way is set when Facebook answered, also with nothing
-  // found (empty).
-  function askFresh({ query, cursor = null, sort = null, price = null }) {
-    const none = (error) => ({ way: null, tried: [], listings: [], endCursor: null, hasNext: false, error });
+  // found (empty). unsent: it never went to Facebook. days: how many to ask
+  // for, null for listings of any age.
+  // By default: "Suggested" with a date limit gave 15 listings a search and
+  // no second page (Dec 22 2026), so the limit goes only when the owner set
+  // one ("Listed within"). Newest first always has one.
+  function askFresh({ query, cursor = null, sort = null, price = null, probe = false,
+                      days = fbDays() || (sort === "suggested" ? null : 7) }) {
+    const none = (error, unsent = true) => ({ way: null, tried: [], listings: [], endCursor: null, hasNext: false, error, unsent });
     if (!freshRecipe) return Promise.resolve(none("no recipe"));
     if (!onHome() || document.hidden) return Promise.resolve(none("left the page"));
+    const budget = freshBudget();
+    if (budget.limited && !probe) return Promise.resolve(none("Rate limit exceeded"));
+    if (budget.sent >= budget.cap) return Promise.resolve(none("enough searches this hour"));
     const recipe = {};
     for (const k of RECIPE_FIELDS) if (k in freshRecipe) recipe[k] = freshRecipe[k];
-    const reqId = `${Date.now()}-${++freshSeq}`;
+    const at = Date.now(), reqId = `${at}-${++freshSeq}`;
+    saveSent([...freshSent, at]);
     return new Promise((resolve) => {
-      const timer = setTimeout(() => finish(none("no answer")), FRESH_ANSWER_MS);
+      const timer = setTimeout(() => finish(none("no answer", false)), FRESH_ANSWER_MS);
       const finish = (a) => {
         clearTimeout(timer);
         freshWaiting.delete(reqId);
         // (the answer came through a page event: taken for no more than it should be)
         a.listings = Array.isArray(a.listings) ? a.listings.filter((l) => l && typeof l.id === "string" && /^\d+$/.test(l.id)) : [];
         if (!Array.isArray(a.tried)) a.tried = [];
+        // counted as one when asked: it may have been none, or several (each way tried)
+        const answers = a.tried.filter((t) => t && t.status != null).length;
+        a.unsent = !!a.error && !answers && !/^(no answer|the request failed)/.test(a.error);
+        if (a.unsent) { const i = freshSent.indexOf(at); if (i >= 0) saveSent(freshSent.filter((_, k) => k !== i)); }
+        else if (answers > 1) saveSent([...freshSent, ...Array(answers - 1).fill(at)]);
+        if (RATE_LIMIT.test(a.error || "")) setLimited(true);
+        else if (a.way && at >= freshLimited) setLimited(false);
         if (a.way && a.way !== freshWay) { freshWay = a.way; try { chrome.storage.local.set({ freshWay }); } catch (err) {} }
         if (a.way && freshDoubt) { freshDoubt = false; try { chrome.storage.local.remove("freshDoubt"); } catch (err) {} }
         resolve(a);
       };
       freshWaiting.set(reqId, finish);
       document.dispatchEvent(new CustomEvent("mplens-fresh-ask", { detail: JSON.stringify({
-        reqId, recipe, query, cursor, sort, price, way: freshWay || null,
-        // "Suggested" with a date limit gave 15 listings a search and no
-        // second page (Dec 22 2026): the limit goes only when the owner set
-        // one ("Listed within"). Newest first always has one.
-        days: fbDays() || (sort === "suggested" ? null : 7) }) }));
+        reqId, recipe, query, cursor, sort, price, way: freshWay || null, days }) }));
     });
   }
 
@@ -548,7 +595,8 @@
   }
   function freshReport() {
     return { facebooksOwnSearch: freshOwn.map((o) => ({ ...o, minutesAgo: Math.round((Date.now() - o.at) / 60000), at: undefined })), recipe: freshRecipe && { ageMinutes: Math.round((Date.now() - freshRecipe.at) / 60000), query: freshRecipe.fb_api_req_friendly_name },
-             way: freshWay, wayRefusedOnce: freshDoubt };
+             way: freshWay, wayRefusedOnce: freshDoubt, sentLastHour: freshBudget().sent, hourCap: HOUR_CAP,
+             limitedMinutesAgo: freshLimited ? Math.round((Date.now() - freshLimited) / 60000) : null };
   }
 
   function settingsChanged() {
@@ -2841,7 +2889,7 @@
     // fn(row): called when Facebook's grid gets a new row
     onFeed: (fn) => { feedFns.push(fn); },
     isHome: () => ready && !!settings.enabled && onHome(),
-    ask: askFresh, hasRecipe: () => !!freshRecipe, way: () => freshWay, refused: freshRefused,
+    ask: askFresh, hasRecipe: () => !!freshRecipe, way: () => freshWay, refused: freshRefused, budget: freshBudget,
     judge: judgeListing, fbPhoto,
     // the rules judge goes by, as one string: changed = judge again
     rulesKey: computeSig,

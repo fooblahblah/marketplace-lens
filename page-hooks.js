@@ -338,7 +338,8 @@
                  empty: !r.answer.listings.length, error: null, pageInfos: r.answer.pageInfos, sent: r.answer.sent };
       }
       out.error = r.error;
-      if (r.error === "left the page") break;
+      // (nor are the other ways tried on an account Facebook is limiting)
+      if (r.error === "left the page" || /rate limit/i.test(r.error)) break;
     }
     return out;
   }
