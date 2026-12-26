@@ -288,7 +288,7 @@
   async function loadState() {
     const [s, local] = await Promise.all([
       chrome.storage.sync.get(DEFAULTS),
-      chrome.storage.local.get(["geoCenter", "dismissed", "allowed", "ruleCache", "learnedCache", "freshRecipe", "freshWay", "freshDoubt", "freshOwn", "freshSent", "freshLimited", "picksOn"])
+      chrome.storage.local.get(["geoCenter", "dismissed", "allowed", "ruleCache", "learnedCache", "freshRecipe", "freshWay", "freshDoubt", "freshOwn", "freshSent", "fbSent", "freshSince", "freshLimitLog", "freshLimited", "picksOn"])
     ]);
     picksSelected = !!local.picksOn;
     freshRecipe = local.freshRecipe || null;
@@ -296,6 +296,9 @@
     freshDoubt = !!local.freshDoubt;
     if (Array.isArray(local.freshOwn)) freshOwn = local.freshOwn;
     if (Array.isArray(local.freshSent)) freshSent = local.freshSent;
+    if (Array.isArray(local.fbSent)) fbSent = local.fbSent;
+    if (Array.isArray(local.freshLimitLog)) freshLimitLog = local.freshLimitLog;
+    freshSince = local.freshSince || 0;
     freshLimited = local.freshLimited || 0;
     settings = { ...DEFAULTS, ...s };
     const lc = local.learnedCache;
@@ -413,6 +416,9 @@
     if (changes.freshWay) freshWay = changes.freshWay.newValue || null;
     if (changes.freshDoubt) freshDoubt = !!changes.freshDoubt.newValue;
     if (changes.freshSent) freshSent = changes.freshSent.newValue || [];
+    if (changes.fbSent) fbSent = changes.fbSent.newValue || [];
+    if (changes.freshSince) freshSince = changes.freshSince.newValue || 0;
+    if (changes.freshLimitLog) freshLimitLog = changes.freshLimitLog.newValue || [];
     if (changes.freshLimited) freshLimited = changes.freshLimited.newValue || 0;
     if (changes.geoCenter) {
       center = changes.geoCenter.newValue || null;
@@ -478,7 +484,9 @@
     let o;
     try { o = JSON.parse(e.detail); } catch (err) { return; }
     if (!o || typeof o !== "object") return;
-    if ((o.errors || []).some((x) => RATE_LIMIT.test(x))) setLimited(true);
+    fbSent = lastDay([...fbSent, Date.now()]);
+    try { chrome.storage.local.set({ fbSent }); } catch (err) {}
+    if ((o.errors || []).some((x) => RATE_LIMIT.test(x))) setLimited(true, "Facebook's search page");
     else if (o.listings > 0) setLimited(false);
     freshOwn = [...freshOwn, { at: Date.now(), ...o }].slice(-12);
     try { chrome.storage.local.set({ freshOwn }); } catch (err) {}
@@ -494,31 +502,47 @@
   // Facebook limits how many searches an account makes. On Dec 23 2026 the
   // owner's was refused ("Rate limit exceeded", a 200 with no listings, on
   // Facebook's own search page too) for about a day, after several hundred in
-  // about two hours. So: at most HOUR_CAP an hour, all tabs together (six
-  // search words, every page picks-plan.js allows them: 90; it was 90 until
-  // Dec 26 2026, and reading My picks to the end reached it), and none once
-  // Facebook has said so, until a search page of Facebook's own shows
-  // listings again, a try with Check again (probe) is answered, or LIMIT_MS
-  // have passed.
-  const HOUR_MS = 3600000, HOUR_CAP = 150, LIMIT_MS = 24 * HOUR_MS;
+  // about two hours. The real limit isn't known, so My picks has none of its
+  // own (it had 90, then 150 an hour, until Dec 26 2026: ordinary use reached
+  // both): every search is counted, and the counts are kept when Facebook
+  // refuses one (freshLimitLog, debug report). Nothing is sent once it has,
+  // until a search page of Facebook's own shows listings again, a try with
+  // Check again (probe) is answered, or LIMIT_MS have passed.
+  const HOUR_MS = 3600000, LIMIT_MS = 24 * HOUR_MS;
   const RATE_LIMIT = /rate limit/i;
-  let freshSent = [];                // when each search was sent, the last hour's (storage.local "freshSent")
+  let freshSent = [];                // when each search was sent, the last day's (storage.local "freshSent")
+  let fbSent = [];                   // the same for Facebook's own search page's requests ("fbSent")
+  let freshSince = 0;                // counting whole days since ("freshSince"): earlier counts are short
+  let freshLimitLog = [];            // each time Facebook refused: { at, by, mine, facebooks, clearedAt } ("freshLimitLog")
   let freshLimited = 0;              // when Facebook last refused one for the limit; 0: it isn't ("freshLimited")
-  function setLimited(on) {
+  const lastDay = (list) => list.filter((t) => t > Date.now() - LIMIT_MS).sort((a, b) => a - b);
+  function countSent(list) {
+    const within = (ms) => list.filter((t) => t > Date.now() - ms).length;
+    return { tenMinutes: within(HOUR_MS / 6), hour: within(HOUR_MS), twoHours: within(2 * HOUR_MS), day: within(LIMIT_MS) };
+  }
+  // by: whose search was refused, "My picks" or "Facebook's search page"
+  function setLimited(on, by) {
     if (!on && !freshLimited) return;
-    freshLimited = on ? Date.now() : 0;
-    try { if (on) chrome.storage.local.set({ freshLimited }); else chrome.storage.local.remove("freshLimited"); } catch (err) {}
+    const now = Date.now();
+    if (on && !(freshLimited && now - freshLimited < LIMIT_MS)) {
+      freshLimitLog = [...freshLimitLog, { at: now, by, mine: countSent(freshSent), facebooks: countSent(fbSent), countingSince: freshSince || null }].slice(-20);
+    } else if (!on && freshLimitLog.length && !freshLimitLog[freshLimitLog.length - 1].clearedAt) {
+      freshLimitLog = [...freshLimitLog.slice(0, -1), { ...freshLimitLog[freshLimitLog.length - 1], clearedAt: now }];
+    }
+    freshLimited = on ? now : 0;
+    try {
+      chrome.storage.local.set({ freshLimitLog, ...(on ? { freshLimited } : {}) });
+      if (!on) chrome.storage.local.remove("freshLimited");
+    } catch (err) {}
   }
   function saveSent(list) {
-    freshSent = list.filter((t) => t > Date.now() - HOUR_MS).sort((a, b) => a - b);
-    try { chrome.storage.local.set({ freshSent }); } catch (err) {}
+    freshSent = lastDay(list);
+    if (!freshSince) freshSince = Date.now();
+    try { chrome.storage.local.set({ freshSent, freshSince }); } catch (err) {}
   }
-  // left: how many may be sent now; again: when the next may, once the hour's are used up
   function freshBudget() {
-    const now = Date.now(), sent = freshSent.filter((t) => t > now - HOUR_MS);
-    const limited = freshLimited && now - freshLimited < LIMIT_MS ? freshLimited : 0;
-    return { cap: HOUR_CAP, sent: sent.length, limited, left: limited ? 0 : Math.max(0, HOUR_CAP - sent.length),
-             again: sent.length >= HOUR_CAP ? sent[sent.length - HOUR_CAP] + HOUR_MS : now };
+    return { limited: freshLimited && Date.now() - freshLimited < LIMIT_MS ? freshLimited : 0,
+             mine: countSent(freshSent), facebooks: countSent(fbSent), atLimit: freshLimitLog[freshLimitLog.length - 1] || null };
   }
 
   const FRESH_ANSWER_MS = 90000;     // page-hooks.js may wait a minute for a request of Facebook's to copy from
@@ -546,7 +570,6 @@
     if (!onHome() || document.hidden) return Promise.resolve(none("left the page"));
     const budget = freshBudget();
     if (budget.limited && !probe) return Promise.resolve(none("Rate limit exceeded"));
-    if (budget.sent >= budget.cap) return Promise.resolve(none("enough searches this hour"));
     const recipe = {};
     for (const k of RECIPE_FIELDS) if (k in freshRecipe) recipe[k] = freshRecipe[k];
     const at = Date.now(), reqId = `${at}-${++freshSeq}`;
@@ -564,7 +587,7 @@
         a.unsent = !!a.error && !answers && !/^(no answer|the request failed)/.test(a.error);
         if (a.unsent) { const i = freshSent.indexOf(at); if (i >= 0) saveSent(freshSent.filter((_, k) => k !== i)); }
         else if (answers > 1) saveSent([...freshSent, ...Array(answers - 1).fill(at)]);
-        if (RATE_LIMIT.test(a.error || "")) setLimited(true);
+        if (RATE_LIMIT.test(a.error || "")) setLimited(true, "My picks");
         else if (a.way && at >= freshLimited) setLimited(false);
         if (a.way && a.way !== freshWay) { freshWay = a.way; try { chrome.storage.local.set({ freshWay }); } catch (err) {} }
         if (a.way && freshDoubt) { freshDoubt = false; try { chrome.storage.local.remove("freshDoubt"); } catch (err) {} }
@@ -596,7 +619,9 @@
   }
   function freshReport() {
     return { facebooksOwnSearch: freshOwn.map((o) => ({ ...o, minutesAgo: Math.round((Date.now() - o.at) / 60000), at: undefined })), recipe: freshRecipe && { ageMinutes: Math.round((Date.now() - freshRecipe.at) / 60000), query: freshRecipe.fb_api_req_friendly_name },
-             way: freshWay, wayRefusedOnce: freshDoubt, sentLastHour: freshBudget().sent, hourCap: HOUR_CAP,
+             way: freshWay, wayRefusedOnce: freshDoubt, searchesSent: { mine: countSent(freshSent), facebooks: countSent(fbSent), countingSinceHours: freshSince ? Math.round((Date.now() - freshSince) / HOUR_MS * 10) / 10 : null },
+             refusedForTheLimit: freshLimitLog.map((l) => ({ ...l, at: new Date(l.at).toISOString(), clearedAfterHours: l.clearedAt ? Math.round((l.clearedAt - l.at) / HOUR_MS * 10) / 10 : null, clearedAt: undefined,
+               countingSince: undefined, countedHoursBefore: l.countingSince ? Math.round((l.at - l.countingSince) / HOUR_MS * 10) / 10 : null })),
              limitedMinutesAgo: freshLimited ? Math.round((Date.now() - freshLimited) / 60000) : null };
   }
 

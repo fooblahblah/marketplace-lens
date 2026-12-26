@@ -129,9 +129,14 @@ the features; this file is the working context.
     each load, so an opening is still one request a word. Otherwise
     "Suggested" alone, without a cap (longer spans weren't measured).
   - Facebook's limit on searches (see Measured): `askFresh` counts every
-    search sent, all tabs (storage.local `freshSent`), and sends at most
-    `HOUR_CAP` (150; 90 until Dec 26 2026, which the owner reached by
-    scrolling) an hour. "Rate limit exceeded", in an answer to My picks
+    search sent, all tabs (storage.local `freshSent`, a day's times; Facebook's
+    own search page's requests in `fbSent`). No limit of its own since
+    Dec 26 2026 (it had 90, then 150 an hour, both reached by ordinary
+    scrolling): the owner wants to find out where Facebook's is. Each
+    refusal is kept with the counts for 10 min / 1 h / 2 h / 24 h before it
+    and when it ended (`freshLimitLog`; debug report
+    `fresh.refusedForTheLimit`): read it before setting a limit again.
+    Other machines' searches aren't in it. "Rate limit exceeded", in an answer to My picks
     or to Facebook's own search page, sets `freshLimited`: nothing is sent
     until Facebook's search page gets listings again, or a day has passed;
     Check again tries one search. It isn't a refusal of the recipe. An

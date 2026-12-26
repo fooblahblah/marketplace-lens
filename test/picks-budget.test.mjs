@@ -1,7 +1,7 @@
 // My picks and Facebook's limit on searches: "Listed within 24 hours" asks
 // three searches a word, one page at a time; an opening soon after the last
-// one uses its answers again; at most so many searches an hour; and nothing
-// more is sent once Facebook has answered "Rate limit exceeded".
+// one uses its answers again; every search is counted; and nothing more is
+// sent once Facebook has answered "Rate limit exceeded".
 //   node test/picks-budget.test.mjs [extension dir]
 import { resolve } from "node:path";
 import { launch, sleep } from "./cdp.mjs";
@@ -14,7 +14,7 @@ const b = await launch({ extension: ext, args: server.chromeArgsNoNet });
 let ok = true;
 const check = (cond, msg) => { console.log(`${cond ? "PASS" : "FAIL"}: ${msg}`); if (!cond) ok = false; };
 const HOME = "https://www.facebook.com/marketplace?page=fresh-home";
-const HOUR_CAP = 150, MIN = 60000;
+const MIN = 60000;
 const ageOf = (id) => { for (const list of Object.values(FIXTURES)) for (const f of list) if (f.id === id) return f.ageS; return 0; };
 try {
   const pop = await b.open(`chrome-extension://${b.extId}/popup.html`);
@@ -94,53 +94,16 @@ try {
   check(since(before).map((x) => x.cursor).join() === "p1" && (await ids(page)).length === 40, `scrolled: its second page, not the first again (${since(before).map((x) => x.cursor).join()}; ${(await ids(page)).length} cards)`);
   await close(page);
 
-  // --- so many searches an hour ---
+  // --- no limit of its own, however many were sent; all are counted ---
   await store("sync", { mySearches: ["dirt bike", "mountain bike"] });
-  await forget("picksRun");
-  await store("local", { freshSent: stamps(HOUR_CAP) });
+  await forget("picksRun", "freshLimitLog");
+  const HOUR = 60 * MIN;
+  await store("local", { freshSent: [...stamps(300, 30 * MIN), ...stamps(50, 90 * MIN), ...stamps(20, 5 * HOUR), ...stamps(9, 25 * HOUR)] });
   before = server.searches.length;
   page = await open();
-  check(server.searches.length === before && /hour/.test(await note(page)) && /Check again after \d/.test(await note(page)), `the hour's searches used up: nothing sent, and the page says when to come back (${await note(page)})`);
-  await again(page);
-  await sleep(1500);
-  check(server.searches.length === before, "Check again doesn't get round it");
-  await close(page);
-  await store("local", { freshSent: [...stamps(HOUR_CAP - 5, 61 * MIN), ...stamps(5)] });
-  page = await open();
-  check(server.searches.length === before + 2 && (await ids(page)).length === 29, `searches of more than an hour ago don't count (${server.searches.length - before})`);
-  await close(page);
-  kept = await local("picksRun");
-  await store("local", { freshSent: stamps(HOUR_CAP), picksRun: { ...kept, at: Date.now() - 50 * MIN } });
-  before = server.searches.length;
-  page = await open();
-  check(server.searches.length === before && (await ids(page)).length === 29, `used up, with answers from 50 minutes ago: those are shown (${(await ids(page)).length} cards)`);
-  await again(page);
-  await sleep(1500);
-  check(server.searches.length === before && (await ids(page)).length === 29 && /hour/.test(await status(page)), `Check again then: the cards stay, and the status says why (${await status(page)})`);
-  await close(page);
-  await store("sync", { mySearches: ["deep bike"] });
-  await forget("picksRun");
-  await store("local", { freshSent: stamps(HOUR_CAP - 1) });
-  before = server.searches.length;
-  page = await open();
-  await down(page, 4);
-  check(server.searches.length === before + 1 && (await ids(page)).length === 24 && /hour/.test(await end(page)), `used up while scrolling: stops, and the end says so (${server.searches.length - before}; ${await end(page)})`);
-  await close(page);
-
-  // used up halfway through an opening
-  await store("sync", { mySearches: ["dirt bike", "mountain bike"] });
-  await forget("picksRun");
-  await store("local", { freshSent: stamps(HOUR_CAP - 1) });
-  before = server.searches.length;
-  page = await open();
-  check(server.searches.length === before + 1 && (await ids(page)).length === 15, `room for one of two searches: that one's listings (${server.searches.length - before}; ${(await ids(page)).length} cards)`);
-  await close(page);
-  page = await open();
-  check(server.searches.length === before + 1 && (await ids(page)).length === 15, `reloaded: still there (${(await ids(page)).length} cards; ${await note(page)})`);
-  await close(page);
-  await forget("freshSent");
-  page = await open();
-  check(server.searches.length === before + 3 && (await ids(page)).length === 29, `room again: both are asked, however recent the half answer (${server.searches.length - before}; ${(await ids(page)).length} cards)`);
+  check(server.searches.length === before + 2 && (await ids(page)).length === 29, `300 searches in the last hour: still asks (${server.searches.length - before})`);
+  const tip = await b.ev(`document.querySelector("#mplens-picks .mplens-picks-status").title`, page.sessionId);
+  check(/302 in the last hour, 372 in a day/.test(tip), `the status's tooltip has the counts (${tip.split("\n")[1]})`);
   await close(page);
 
   // --- "Rate limit exceeded" ---
@@ -154,6 +117,11 @@ try {
   await sleep(1500);
   check(server.searches.length === before + 1 && (await ids(page)).length === cards && /limiting searches/.test(await end(page)),
         `while scrolling: one request, then no more; the cards stay (${server.searches.length - before}; ${await end(page)})`);
+  let log = await local("freshLimitLog");
+  const sentNow = (await local("freshSent")).length;
+  check(log.length === 1 && log[0].by === "My picks" && log[0].mine.hour === sentNow && log[0].mine.day === sentNow && !log[0].clearedAt,
+        `what it took is kept (${JSON.stringify(log[0])})`);
+  check(new RegExp(`after \\d+ searches in an hour`).test(await end(page)), `and said (${await end(page)})`);
   check((await local("freshRecipe")) !== null && (await local("freshWay")) === "B" && !(await local("freshDoubt")), "what was learned from Facebook's search is kept");
   before = server.searches.length;
   await again(page);
@@ -176,6 +144,8 @@ try {
   await b.ev(`document.dispatchEvent(new Event("visibilitychange")); 1`, page.sessionId);
   await sleep(3000);
   check(server.searches.length === before + 3 && (await ids(page)).length > 29, `back on the home page: asked again by itself (${server.searches.length - before}; ${(await ids(page)).length} cards)`);
+  log = await local("freshLimitLog");
+  check(log.length === 1 && log[0].clearedAt > log[0].at && (await local("fbSent")).length >= 1, `with when it ended, and Facebook's own searches counted too (${log.length}; ${(await local("fbSent")).length})`);
   await close(page);
 
   // limited from the first search on

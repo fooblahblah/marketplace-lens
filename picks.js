@@ -92,8 +92,7 @@
   againEl.addEventListener("click", (e) => {
     e.stopPropagation();
     if (!on || !run || !run.done || !core.isHome()) return;
-    if (usedUp()) run.refusedAgain = true;               // (render says so)
-    else start(true);
+    start(true);
     render();
   });
   bar.append(statusEl, againEl);
@@ -186,14 +185,10 @@
     return out;
   };
 
-  // the hour's searches are used up (while Facebook is limiting the account
-  // Check again may still try one)
-  const usedUp = () => { const b = core.budget(); return !b.left && !b.limited; };
-
   // The last answers instead of new ones, all of them newest first; the
   // searches go on from the page they had got to.
   function reuse(r) {
-    const s = saved, age = s ? Date.now() - s.at : -1, mayAsk = core.budget().left > 0;
+    const s = saved, age = s ? Date.now() - s.at : -1, mayAsk = !core.budget().limited;
     if (!s || !Array.isArray(s.answers) || !Array.isArray(s.listings) || age < 0 || (s.partial && mayAsk) ||
         age > (mayAsk ? REUSE_MS : KEEP_MS) || s.days !== r.days || s.terms.join("\n") !== r.terms.join("\n")) return false;
     r.at = s.at;
@@ -238,7 +233,7 @@
     try { chrome.storage.local.set({ picksLook: look }); } catch (e) {}
     if (!again && reuse(r)) return;
     const b = core.budget();
-    if (!b.left && !(again && b.limited)) { r.problem = b.limited ? "limited" : "hour"; r.ready = r.done = true; clearOld(r); return; }
+    if (b.limited && !again) { r.problem = "limited"; r.ready = r.done = true; clearOld(r); return; }
     r.pool = createPool({ terms, waitMs: POOL_WAIT_MS });
     setTimeout(() => step(r), POOL_WAIT_MS + 50);
     askAll(r, b.limited ? before : null);
@@ -299,7 +294,7 @@
   // after what is there, newest first among itself; a listing already had
   // isn't taken again.
   async function askMore(r) {
-    const next = r.answers.filter((a) => a.plan.ask()).slice(0, core.budget().left);
+    const next = core.budget().limited ? [] : r.answers.filter((a) => a.plan.ask());
     if (!next.length) { render(); return; }
     // loads in a row that drew nothing
     if (r.loads) r.dry = r.cards === r.drawnAtLoad ? r.dry + 1 : 0;
@@ -331,7 +326,7 @@
     const r = run;
     // (search words changed: more waits for Check again)
     if (!on || !r || !r.done || r.problem || r.stale || !r.cleared || r.moreBusy || r.next < r.queue.length) return;
-    if (!core.isHome() || document.hidden || !el.isConnected || !anyMore(r) || r.dry >= DRY_LOADS || !core.budget().left) return;
+    if (!core.isHome() || document.hidden || !el.isConnected || !anyMore(r) || r.dry >= DRY_LOADS || core.budget().limited) return;
     if (endEl.getBoundingClientRect().top > innerHeight + MORE_AHEAD_PX) return;
     askMore(r);
   }
@@ -477,9 +472,11 @@
     const st = r.pool ? r.pool.status() : [];
     const waiting = !r.done || r.next < r.queue.length || r.moreBusy;
     const more = r.done && !r.problem && r.cleared && anyMore(r);
-    const budget = core.budget(), hourText = `My picks makes at most ${budget.cap} searches an hour, to stay clear of Facebook's limit`;
+    const budget = core.budget(), at = budget.limited && budget.atLimit;
+    // what it took, for finding out where the limit is
+    const took = at ? ` It came after ${at.mine.hour + at.facebooks.hour} searches in an hour, ${at.mine.day + at.facebooks.day} in a day.` : "";
     endEl.hidden = !(r.done && !r.problem && r.cleared && r.cards > 0);
-    moreEl.hidden = !(more && !r.stale && !budget.limited && (r.dry >= DRY_LOADS || !budget.left));
+    moreEl.hidden = !(more && !r.stale && !budget.limited && r.dry >= DRY_LOADS);
     moreEl.disabled = waiting;
     // the end always says which it is: loading, stopped and why, or finished
     // (blank while loading and after the list changed: "unclear whether
@@ -488,8 +485,7 @@
     if (endEl.dataset.state !== state) endEl.dataset.state = state;
     const total = `${r.cards} shown` + (r.leftOut.length ? `, ${r.leftOut.length} hidden by your filters` : "");
     const say = waiting ? (r.moreBusy ? "Loading more from Facebook…" : "Checking new listings…")
-      : more ? (r.stale ? "Your searches changed: click Check again (top of the page) to go on." : budget.limited ? "Facebook is limiting searches on your account, so My picks has stopped asking for more. This can last a day."
-        : !budget.left ? `${hourText}. More after ${clock(budget.again)}.`
+      : more ? (r.stale ? "Your searches changed: click Check again (top of the page) to go on." : budget.limited ? "Facebook is limiting searches on your account, so My picks has stopped asking for more. This can last a day." + took
         : r.dry >= DRY_LOADS ? "Nothing new passed your filters lately. Facebook has more." : "Scroll for more")
       : (r.answers.some((a) => a.plan.capped()) ? "That's as far as My picks looks for these searches."
         : "That's everything Facebook has for your searches.") + ` ${total}.`;
@@ -512,16 +508,15 @@
       }
     }
     if (!r.problem && r.done && budget.limited) status = "Facebook is limiting searches on your account · " + status;
-    else if (!r.problem && r.refusedAgain && !budget.left) status = `${hourText}: Check again after ${clock(budget.again)} · ` + status;
     // search words (or how far back to look) changed: Facebook is asked only on a click
     if (r.stale) status = "Your searches changed: click Check again" + (status ? " · " + status : "");
     againEl.classList.toggle("mplens-picks-stale", r.stale);
     statusEl.textContent = status;
-    statusEl.title = status;
+    statusEl.title = `${status}\nSearches sent to Facebook: ${budget.mine.hour} in the last hour, ${budget.mine.day} in a day (and ${budget.facebooks.day} by its own search page)`;
 
     // nothing to show: say why, with Facebook's own searches to fall back on
     let note = "", links = [];
-    const limitedNote = "Facebook is limiting searches on your account, so My picks isn't asking for now. This can last a day. " +
+    const limitedNote = "Facebook is limiting searches on your account, so My picks isn't asking for now. This can last a day." + took + " " +
       "Once one of these shows listings, scroll it once and come back (or click Check again to try one search).";
     if (r.problem && r.stale) note = "Your searches changed: click Check again.";
     else if (r.problem === "no-words") note = "Add search words under What I'm looking for in the settings.";
@@ -529,7 +524,6 @@
       note = "My picks needs to see one Facebook search first: open one of these, scroll once, then come back.";
       links = r.terms;
     } else if (r.problem === "limited") { note = limitedNote; links = r.terms; }
-    else if (r.problem === "hour") { note = `${hourText}. Check again after ${clock(budget.again)}.`; links = r.terms; }
     else if (!waiting && !r.cards) {
       const err = st.find((s) => s.error);
       if (r.leftOut.length) note = `None of the ${r.leftOut.length} listings found passed your filters.`;
@@ -661,10 +655,10 @@
     if (on && !document.hidden) {
       // what stopped the last try is gone: a search has been seen since, or search words added
       const unstuck = arrived && run && ((run.problem === "no-recipe" && core.hasRecipe()) || (run.problem === "no-words" && searchWords().length) ||
-        ((run.problem === "limited" || run.problem === "hour") && core.budget().left > 0));
+        (run.problem === "limited" && !core.budget().limited));
       if (!run || unstuck) start();
       // some of its searches were never sent: asked again, what is drawn staying meanwhile
-      else if (arrived && run.done && run.retry && core.budget().left > 0) start(true);
+      else if (arrived && run.done && run.retry && !core.budget().limited) start(true);
     }
     // settings may have changed while another page was open
     if (arrived && run) settingsNow(run);
