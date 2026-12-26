@@ -11,7 +11,7 @@ import { SEARCH_QUERY, SEARCH_DELAY_MS, describeSearch, searchAnswer, RATE_LIMIT
 
 // photosDir: also serve its files at https://scontent.xx.fbcdn.net/photos/<file>[?delay=<ms>]
 // (Facebook's photo host, for the image filter in this browser)
-export function startMockServer(port = 8765, { photosDir } = {}) {
+export function startMockServer(port = Number(process.env.MPLENS_MOCK_PORT) || 8765, { photosDir } = {}) {
   const dir = mkdtempSync(join(process.env.MPLENS_TEST_TMP || tmpdir(), "mplens-cert-"));
   execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=www.facebook.com",
     "-keyout", join(dir, "key.pem"), "-out", join(dir, "cert.pem"), "-days", "1"], { stdio: "ignore" });

@@ -3,7 +3,7 @@
  *
  * On Marketplace's home page a switch sits above Facebook's grid:
  * "My picks | Today's picks". My picks asks Facebook one search per search
- * word (the "My searches" setting), all at once (which search, and which
+ * line of "What I'm looking for" (the mySearches setting), all at once (which search, and which
  * page of it next: picks-plan.js; Today's picks gives ~12 mostly unrelated
  * listings every ~2.5 s). The pooled listings (picks-pool.js) are drawn
  * newest first in a grid of this script's own, each one only after every filter has passed it
@@ -66,9 +66,9 @@
   // settings the listings are judged by, besides core.rulesKey(): a change
   // means judging again what is there (no request)
   const JUDGE_KEYS = ["hideRepeats", "localPickupOnly", "imageFilter", "imageCategories", "imagePrompts", "imageLearn",
-                      "imageLearnedOff", "imageInterestsOn", "imageInterests", "imageAvoid", "interestJudge",
+                      "imageLearnedOff", "imageInterestsOn", "imageAvoid", "interestJudge",
                       "imageThreshold", "imageSimilarity"];
-  const judgeSig = () => { const s = core.settings(); return core.rulesKey() + JSON.stringify(JUDGE_KEYS.map((k) => s[k])); };
+  const judgeSig = () => { const s = core.settings(); return core.rulesKey() + JSON.stringify([JUDGE_KEYS.map((k) => s[k]), s.imageInterestsOn ? MPLENS_WANTED.interests(s) : null]); };
   let saved = null;                  // the last run's answers, any tab's (storage.local "picksRun")
   let look = null;                   // { t: when My picks was last opened, mark: what "new" is counted from } ("picksLook")
   let pillShown = "";
@@ -178,7 +178,7 @@
   /* ---------- asking ---------- */
   const searchWords = () => {
     const out = [];
-    for (const t of core.settings().mySearches || []) {
+    for (const t of MPLENS_WANTED.searches(core.settings())) {
       const w = String(t || "").trim().replace(/\s+/g, " ");
       if (w && !out.some((x) => x.toLowerCase() === w.toLowerCase())) out.push(w);
     }
@@ -515,7 +515,7 @@
     const limitedNote = "Facebook is limiting searches on your account, so My picks isn't asking for now. This can last a day. " +
       "Once one of these shows listings, scroll it once and come back (or click Check again to try one search).";
     if (r.problem && r.stale) note = "Your searches changed: click Check again.";
-    else if (r.problem === "no-words") note = "Add search words under My searches in the settings.";
+    else if (r.problem === "no-words") note = "Add search words under What I'm looking for in the settings.";
     else if (r.problem === "no-recipe") {
       note = "My picks needs to see one Facebook search first: open one of these, scroll once, then come back.";
       links = r.terms;

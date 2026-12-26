@@ -43,7 +43,7 @@
     },
     {
       "matches": ["*://*.facebook.com/marketplace", "*://*.facebook.com/marketplace?*", "*://*.facebook.com/marketplace/*"],
-      "js": ["image-categories.js", "picks-pool.js", "picks-plan.js", "content.js", "picks.js"],
+      "js": ["image-categories.js", "wanted.js", "picks-pool.js", "picks-plan.js", "content.js", "picks.js"],
       "css": ["content.css"],
       "run_at": "document_start"
     }

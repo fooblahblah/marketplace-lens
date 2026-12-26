@@ -43,7 +43,7 @@ const SETTINGS = { imageFilter: true, imageCategories: ["posing", "animals"],
                    imageInterests: ["a photo of a dirt bike or motorcycle", "a photo of a mountain bike or e-bike",
                                     "a photo of bicycle or motorcycle parts", "a photo of a pickup truck or off-road vehicle",
                                     "a photo of riding gear or a helmet"],
-                   imageInterestsOn: true, imageLearn: true,
+                   imageInterestsOn: true, interestsOwn: true, imageLearn: true,
                    // the mock's titles are its photo names ("mtb-00"): photos are
                    // checked on their own here; the title section sets each mode
                    interestJudge: "photo" };
@@ -169,6 +169,19 @@ async function cards(b, sessionId) {
     check(kindIs(av, "dirtbike", /^show/) + kindIs(av, "mtb", /^show/) >= 5,
           `not these: dirt bikes and mountain bikes still shown (${kindIs(av, "dirtbike", /^show/) + kindIs(av, "mtb", /^show/)} of 6)`);
     await b.ev(`chrome.storage.sync.set({ imageAvoid: [] })`, pop.sessionId);
+
+    // the list ("What I'm looking for") instead of own descriptions: search
+    // words, with no pickups on it
+    await b.ev(`chrome.storage.sync.set({ interestsOwn: false, mySearches: ["husqvarna te250", "emoto", "mountain bike", "emtb"] })`, pop.sessionId);
+    for (let i = 0; i < 60; i++) {
+      await sleep(1000);
+      av = await cards(b, page.sessionId).catch(() => []);
+      if (av.length && av.every((c) => c.state && c.state !== "pending") && kindIs(av, "pickup", /^hide/) === 3) break;
+    }
+    check(kindIs(av, "dirtbike", /^show/) + kindIs(av, "mtb", /^show/) >= 5,
+          `the list: dirt bikes and mountain bikes shown (${kindIs(av, "dirtbike", /^show/) + kindIs(av, "mtb", /^show/)} of 6)`);
+    check(kindIs(av, "pickup", /^hide/) === 3 && kindIs(av, "sofa", /^hide/) + kindIs(av, "house", /^hide/) >= 5, "the list: pickups, sofas and houses hidden");
+    await b.ev(`chrome.storage.sync.set({ interestsOwn: true })`, pop.sessionId);
 
     // a search: no search rule of its own (Facebook's results, in its
     // sort), interests don't apply, the photo categories still do. Back on

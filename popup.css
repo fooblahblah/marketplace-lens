@@ -316,3 +316,9 @@ select option { background: var(--panel); }
 .learned-list { margin: 2px 0 0 22px; }
 .learned-list .check { margin: 4px 0; }
 .learned-list .note { margin-top: 4px; }
+
+/* what each line of "What I'm looking for" means to the photo check */
+#wantedInfo:empty { display: none; }
+#wantedInfo .warn { color: var(--amber); }
+#interestsMore { margin-top: 8px; }
+#interestsMore summary { cursor: pointer; color: var(--dim); font-size: 12px; margin-bottom: 8px; }

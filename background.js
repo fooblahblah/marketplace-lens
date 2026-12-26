@@ -5,7 +5,7 @@
  * Results cached in chrome.storage.local so repeat lookups cost nothing.
  */
 "use strict";
-importScripts("image-categories.js");
+importScripts("image-categories.js", "wanted.js");
 
 const US_STATES = {
   AL:"Alabama",AK:"Alaska",AZ:"Arizona",AR:"Arkansas",CA:"California",CO:"Colorado",
@@ -138,6 +138,13 @@ chrome.runtime.onInstalled.addListener(() => {
   // "title only" was removed (Dec 22 2026: titles alone did poorly)
   chrome.storage.sync.get("interestJudge").then((s) => { if (s.interestJudge === "title") chrome.storage.sync.set({ interestJudge: "photo" }); });
   chrome.storage.local.remove("imageToken");
+  // the interests became part of the one list (wanted.js)
+  chrome.storage.sync.get(["oneList", "imageInterests"]).then(async (s) => {
+    const m = MPLENS_WANTED.migrate(s);
+    if (!m) return;
+    if (m.remove.length) await chrome.storage.sync.remove(m.remove);
+    await chrome.storage.sync.set(m.set);
+  });
 });
 
 /* ---------- image filter (engine/, offscreen.html) ----------
@@ -265,9 +272,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     // learned categories are judged against the descriptions you chose (never
     // the learned ones), so they don't feed themselves
     return relay(chrome.storage.sync.get({ imageCategories: ["posing"], imagePrompts: [], imageThreshold: 0.5,
-                                           imageInterestsOn: false, imageInterests: [] })
+                                           imageInterestsOn: false, imageInterests: [], interestsOwn: false,
+                                           mySearches: MPLENS_WANTED.DEFAULT })
       .then((s) => imageCall("learned", { prompts: globalThis.mplensChosenPrompts(s).list,
-                                          interests: s.imageInterestsOn ? s.imageInterests : [],
+                                          interests: s.imageInterestsOn ? MPLENS_WANTED.interests(s) : [],
                                           threshold: s.imageThreshold })), sendResponse);
   }
   // listing titles scored against interests (lab/title-probe and the title check)

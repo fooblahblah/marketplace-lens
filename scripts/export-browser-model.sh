@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Rebuild model/ (what the in-browser image filter ships with) on a GPU box.
-# Needed when the built-in descriptions (image-categories.js, the default
-# interests in popup.js) or the service's everyday subjects change.
+# Needed when the built-in descriptions (image-categories.js, BUILT_IN
+# in wanted.js) or the service's everyday subjects change.
 #
 #   scripts/export-browser-model.sh [user@host]   (default MPLENS_HOST, see scripts/server.sh)
 #
@@ -20,7 +20,8 @@ const vm = require("vm"), fs = require("fs");
 const ctx = vm.createContext({});
 vm.runInContext(fs.readFileSync("image-categories.js", "utf8"), ctx);
 const categories = Object.values(ctx.MPLENS_IMAGE_CATEGORIES).flatMap((c) => c.prompts);
-const interests = JSON.parse(fs.readFileSync("popup.js", "utf8").match(/imageInterests:\s*(\[[\s\S]*?\])/)[1]);
+vm.runInContext(fs.readFileSync("wanted.js", "utf8"), ctx);
+const interests = ctx.MPLENS_WANTED.BUILT_IN;
 fs.writeFileSync(process.argv[1], JSON.stringify({ categories, interests }));
 ' "$ROOT/server/builtin-texts.json"
 

@@ -30,7 +30,7 @@ const server = startMockServer(8766, { photosDir: photos });
 const b = await launch({ extension: dir, args: [...server.chromeArgs, ...ARGS] });
 let ok = true;
 const check = (cond, msg) => { console.log(`${cond ? "PASS" : "FAIL"}: ${msg}`); if (!cond) ok = false; };
-const SETTINGS = { imageFilter: true, imageCategories: ["posing", "animals"], imageInterestsOn: true, imageLearn: true, interestJudge: "photo",
+const SETTINGS = { imageFilter: true, imageCategories: ["posing", "animals"], imageInterestsOn: true, interestsOwn: true, imageLearn: true, interestJudge: "photo",
                    imageInterests: ["a photo of a dirt bike or motorcycle", "a photo of a mountain bike or e-bike",
                                     "a photo of bicycle or motorcycle parts", "a photo of riding gear or a helmet"],
                    mySearches: ["photo bike"] };

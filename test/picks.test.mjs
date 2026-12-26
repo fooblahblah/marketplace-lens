@@ -23,6 +23,8 @@ const pooled = (...terms) => {
 };
 try {
   const pop = await b.open(`chrome-extension://${b.extId}/popup.html`);
+  await sleep(500);
+  await b.ev(`chrome.storage.sync.set({ mySearches: ["dirt bike", "mountain bike"] })`, pop.sessionId);
   // each visit asks anew: the last one's answers aren't used again, and the
   // hour's searches don't run out (test/picks-budget.test.mjs has those)
   const openPage = b.open;

@@ -19,6 +19,8 @@ const ageOf = (id) => { for (const list of Object.values(FIXTURES)) for (const f
 try {
   const pop = await b.open(`chrome-extension://${b.extId}/popup.html`);
   await sleep(500);
+  await b.ev(`chrome.storage.sync.set({ mySearches: ["dirt bike", "mountain bike"] })`, pop.sessionId);
+  await sleep(500);
   const store = (area, o) => b.ev(`chrome.storage.${area}.set(${JSON.stringify(o)})`, pop.sessionId);
   const local = (key) => b.ev(`chrome.storage.local.get(${JSON.stringify(key)}).then((o) => o[${JSON.stringify(key)}] ?? null)`, pop.sessionId);
   const forget = (...keys) => b.ev(`chrome.storage.local.remove(${JSON.stringify(keys)})`, pop.sessionId);

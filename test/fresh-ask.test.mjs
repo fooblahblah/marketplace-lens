@@ -17,6 +17,8 @@ const check = (cond, msg) => { console.log(`${cond ? "PASS" : "FAIL"}: ${msg}`);
 const HOME = "https://www.facebook.com/marketplace?page=fresh-home";
 try {
   const pop = await b.open(`chrome-extension://${b.extId}/popup.html`);
+  await sleep(500);
+  await b.ev(`chrome.storage.sync.set({ mySearches: ["dirt bike", "mountain bike"] })`, pop.sessionId);
   // each visit asks anew: the last one's answers aren't used again
   // (test/picks-budget.test.mjs has that)
   const openPage = b.open;

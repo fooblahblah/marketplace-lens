@@ -152,14 +152,15 @@
       <p class="note">Dismissed listings stay hidden when you change filters. Remembered ones were hidden by your filters; that memory resets whenever a filter changes.</p>
     </section>
 
-    <!-- MY PICKS -->
+    <!-- WHAT I'M LOOKING FOR -->
     <section>
-      <h2>My picks <span class="tag alt">home page</span></h2>
+      <h2>What I'm looking for</h2>
       <label class="field">
-        <span>My searches <em>(one per line)</em></span>
-        <textarea id="mySearches" rows="3" placeholder="dirt bike"></textarea>
+        <span>One thing per line, as you'd type it into a search</span>
+        <textarea id="mySearches" rows="5" placeholder="dirt bike"></textarea>
       </label>
-      <p class="note">On Marketplace's home page, My picks runs these searches at once and shows the results together, with your filters and interests; more load as you scroll. Up to 8 lines. Specific words work: brands, models, "emoto", "dirt bike parts". Click Check again there after changing them.</p>
+      <div class="note" id="wantedInfo"></div>
+      <p class="note"><b>My picks</b> searches Facebook for each line (up to 8; click Check again there after a change). <b>Today's picks</b> keeps the listings whose photo looks like one of them, if that's on under Image filter.</p>
     </section>
 
     <!-- IMAGE FILTER -->
@@ -177,21 +178,27 @@
           <label class="check"><input type="checkbox" data-image-cat="property" /><span>Houses and property</span></label>
         </div>
         <div class="field">
-          <label class="check strong"><input type="checkbox" id="imageInterestsOn" /><span>Show only listings matching my interests</span></label>
-          <textarea id="imageInterests" rows="4" placeholder="a photo of a dirt bike or motorcycle"></textarea>
-          <p class="note">One per line. With this on, a listing must also look like one of these; anything else is hidden as "not one of your interests". Not on search results: there you get Facebook's results, in the sort you pick (your other filters still apply).</p>
-          <label class="field">
-            <span>Not these, even if they look like one of my interests <em>(one per line)</em></span>
-            <textarea id="imageAvoid" rows="2" placeholder="a photo of a street motorcycle"></textarea>
-          </label>
-          <p class="note">For things that look like an interest but aren't one: with a dirt bike interest, street motorcycles, cruisers and scooters pass unless they're listed here.</p>
-          <label class="field">
-            <span>Judge interests by</span>
-            <select id="interestJudge">
-              <option value="photo">photo only</option>
-              <option value="both">photo and title (experimental)</option>
-            </select>
-          </label>
+          <label class="check strong"><input type="checkbox" id="imageInterestsOn" /><span>Show only what I'm looking for</span></label>
+          <p class="note">A listing's photo must look like something on your list above; the rest is hidden, in My picks and Today's picks. Not on search results: there you get Facebook's results, in the sort you pick (your other filters still apply).</p>
+          <details id="interestsMore">
+            <summary>Advanced</summary>
+            <label class="field">
+              <span>Not these, even if they look like it <em>(one per line)</em></span>
+              <textarea id="imageAvoid" rows="2" placeholder="a photo of a street motorcycle"></textarea>
+            </label>
+            <p class="note">With "dirt bike" on your list, street motorcycles, cruisers and scooters pass unless they're here.</p>
+            <label class="check"><input type="checkbox" id="interestsOwn" /><span>Judge photos by my own descriptions, not the list</span></label>
+            <div id="interestsOwnBody" hidden>
+              <textarea id="imageInterests" rows="4" placeholder="a photo of a dirt bike"></textarea>
+            </div>
+            <label class="field">
+              <span>Judge by</span>
+              <select id="interestJudge">
+                <option value="photo">photo only</option>
+                <option value="both">photo and title (experimental)</option>
+              </select>
+            </label>
+          </details>
         </div>
         <div class="field">
           <label class="check"><input type="checkbox" id="imageLearn" /><span>Also hide what I keep dismissing <em>(learned)</em></span></label>
@@ -262,6 +269,7 @@
     <span id="status" class="status"></span>
   </footer>
 
+  <script src="wanted.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

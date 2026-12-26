@@ -49,6 +49,21 @@ the features; this file is the working context.
   (`MPLENS_HOST=user@host` for the GPU box) or `server/.env` (`MPLENS_TOKEN`).
 
 ## Layout
+- **One list** (`wanted.js`; Dec 26 2026, the owner found two lists
+  confusing): "What I'm looking for" = `mySearches`. Each line is a My picks
+  search and, in interests mode (`imageInterestsOn`), a photo description
+  (`MPLENS_WANTED.interests`), in My picks and Today's picks. Lines are
+  translated to built-in descriptions: of 10 dirt bikes / 10 mountain bikes,
+  "a photo of a emtb" and "emoto" matched none and "husqvarna te250" one;
+  translated 10 and 9, against 10 and 8 for the four old interest lines, and
+  no pickups, sedans, sofas, dogs or houses (`lab/list-probe.mjs`). "mountain
+  bike" alone also passes 8 of 10 dirt bikes. `imageInterests` is now only
+  own descriptions under Advanced, used when `interestsOwn` is on. On update
+  (`migrate`, once: `oneList`) the shipped interest lines are dropped and
+  hand-written ones stay in use. "Interests" below means what the list gives.
+  The settings save the list 2.5 s after typing stops, not 0.35: half a word
+  read as a description could start the text model's download. Tests:
+  `wanted` (plain node), `one-list` (the update), `engine`.
 - `content.js` (isolated world) + `page-hooks.js` (MAIN world, document_start):
   filtering, gate/shimmer, × dismiss, hidden-listings panel, repeated-listing
   hiding, "close the gaps" layout (hidden cards become invisible ghosts; shown
@@ -357,6 +372,8 @@ of www.facebook.com and of Facebook's photo host (`test/mock-server.mjs`,
   on Linux needed `--enable-unsafe-webgpu --enable-features=Vulkan
   --use-angle=vulkan`; untested on macOS), `MPLENS_ENGINE_DEVICE=wasm` (CPU,
   ~1 s a photo, when WebGPU isn't available headless).
+- Tests can run side by side with a different `MPLENS_MOCK_PORT` each (one
+  WebGPU test at a time).
 - `node test/lab-headless.mjs "lab/e2e.html?auto&device=webgpu" out.json` runs a lab page.
 
 ## Debugging on the real page

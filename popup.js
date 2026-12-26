@@ -30,16 +30,12 @@ const DEFAULTS = {
   imageLearnedOff: [],
   imageInterestsOn: false,
   interestJudge: "photo",
-  imageInterests: [
-    "a photo of a dirt bike or motorcycle",
-    "a photo of a mountain bike or e-bike",
-    "a photo of bicycle or motorcycle parts",
-    "a photo of riding gear or a helmet"
-  ],
+  interestsOwn: false,
+  imageInterests: [],
   imageAvoid: [],
   imageThreshold: 0.5,
   imageSimilarity: 0.9,
-  mySearches: ["dirt bike", "mountain bike"]   // My picks' searches (content.js)
+  mySearches: MPLENS_WANTED.DEFAULT   // "What I'm looking for" (wanted.js)
 };
 // settings from the GPU-server days, removed when the extension updates
 // (background.js) and on "Clear all"
@@ -54,7 +50,7 @@ const LIST_FIELDS = [
 const BOOL_FIELDS = [
   "enabled", "hideUnknownLocation", "hideShipped", "showBadge", "debug",
   "radiusEnabled", "localPickupOnly", "steerFb", "tidyGrid",
-  "showDismiss", "showDates", "hideSponsored", "hideRepeats", "imageFilter", "imageLearn", "imageInterestsOn"
+  "showDismiss", "showDates", "hideSponsored", "hideRepeats", "imageFilter", "imageLearn", "imageInterestsOn", "interestsOwn"
 ];
 const NUM_FIELDS = ["priceMin", "priceMax", "radiusMiles", "imageThreshold", "imageSimilarity"];
 const SELECT_FIELDS = ["recency"];          // numeric values
@@ -102,6 +98,28 @@ function fill(s, skip) {
   LINE_FIELDS.forEach((k) => put(k, (el) => (el.value = (s[k] || []).join("\n"))));
   syncRadiusBody();
   syncImageBody();
+  showWanted();
+}
+
+// under the list: what each line's photos should look like, where that isn't
+// plain from the line itself
+function showWanted() {
+  const box = $("wantedInfo"), own = $("interestsOwn").checked && $("imageInterests").value.trim();
+  const words = $("mySearches").value.split("\n").map((l) => l.trim()).filter(Boolean);
+  const out = [];
+  $("interestsOwnBody").hidden = !$("interestsOwn").checked;
+  if (words.length > 8) out.push(["My picks searches for the first 8 lines only.", true]);
+  if ($("imageFilter").checked && $("imageInterestsOn").checked) {
+    if (own) out.push(["Photos are judged by your own descriptions (Image filter → Advanced), not by this list.", true]);
+    else for (const w of words) {
+      const p = MPLENS_WANTED.photoFor(w);
+      if (!p) continue;
+      const what = p.photo.replace("a photo of ", "");
+      if (p.unsure) out.push([`"${w}": the photo check may not know this name and hide it. A plain line such as "dirt bike" helps.`, true]);
+      else if (what.replace(/^an? /, "") !== w.toLowerCase()) out.push([`${w} → photos that look like ${what}`, false]);
+    }
+  }
+  box.replaceChildren(...out.map(([t, warn]) => { const d = document.createElement("div"); d.textContent = t; if (warn) d.className = "warn"; return d; }));
 }
 function load() {
   chrome.storage.sync.get(DEFAULTS, (s) => {
@@ -124,6 +142,7 @@ function load() {
     LINE_FIELDS.forEach((k) => ($(k).value = (s[k] || []).join("\n")));
     syncRadiusBody(); // run AFTER checkbox state is restored, not before
     syncImageBody();
+    showWanted();
   });
 }
 
@@ -181,9 +200,9 @@ chrome.storage.onChanged.addListener((changes, area) => {
   fill({ ...DEFAULTS, ...known }, typing);
 });
 
-function scheduleSave() {
+function scheduleSave(ms = 350) {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(save, 350);
+  saveTimer = setTimeout(save, ms);
 }
 // a save still waiting for you to stop typing happens at once when you leave
 // the box, switch away or close the settings (closing the popup ended its
@@ -198,9 +217,13 @@ document.addEventListener("DOMContentLoaded", () => {
   load();
 
   // text/number inputs: debounced auto-save
+  // (the list waits longer: half a word would be read as a description,
+  // which can start the text model's download; leaving the box saves at once)
   [...LIST_FIELDS, ...NUM_FIELDS, ...LINE_FIELDS].forEach((k) =>
-    $(k).addEventListener("input", scheduleSave)
+    $(k).addEventListener("input", () => scheduleSave(k === "mySearches" ? 2500 : 350))
   );
+  ["mySearches", "imageInterests"].forEach((k) => $(k).addEventListener("input", showWanted));
+  ["imageFilter", "imageInterestsOn", "interestsOwn"].forEach((k) => $(k).addEventListener("change", showWanted));
   // toggles: save immediately (the image filter first asks for host access)
   BOOL_FIELDS.filter((k) => k !== "imageFilter")
     .forEach((k) => $(k).addEventListener("change", save));

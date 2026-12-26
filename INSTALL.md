@@ -120,9 +120,9 @@ Things to try first:
 
   ![The Image filter settings: "Hide listings by their photo" ticked, and the Test button](docs/install/5-image-filter.png)
 
-  - To see **only** what you're shopping for, tick **Show only listings matching my
-    interests** and write one per line, for example `a photo of a mountain bike`.
-    Things you type need one more download (283 MB) the first time.
+  - To see **only** what you're shopping for, write it under **What I'm
+    looking for**, one thing per line, for example `mountain bike`, and tick **Show only
+    what I'm looking for**. Unusual things need one more download (283 MB) the first time.
   - It runs on your computer's graphics chip, and nothing leaves your computer.
   - **It says it "can't use the graphics chip"?** In Chrome, click the **⋮** menu (top
     right) → **Settings** → **System**, turn on **Use graphics acceleration when

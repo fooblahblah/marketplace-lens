@@ -53,20 +53,16 @@
     // "show only" mode: a listing's photo must also match one of these
     imageInterestsOn: false,
     interestJudge: "photo",  // interests judged by "photo" or "both" (photo, then title)
-    imageInterests: [
-      "a photo of a dirt bike or motorcycle",
-      "a photo of a mountain bike or e-bike",
-      "a photo of bicycle or motorcycle parts",
-      "a photo of riding gear or a helmet"
-    ],
+    interestsOwn: false,     // judge by imageInterests (your own descriptions), not the list
+    imageInterests: [],
     // interests mode: things that look like an interest but aren't wanted
     // (street motorcycles next to dirt bikes): they compete with the interests
     imageAvoid: [],
     imageThreshold: 0.5,   // hide when blockShare >= this
     imageSimilarity: 0.9,  // hide when this similar to a dismissed listing
-    // My picks: the searches it runs (typed into Facebook's search, unlike
-    // the interest lines, which describe photos)
-    mySearches: ["dirt bike", "mountain bike"]
+    // "What I'm looking for": My picks' searches, and what the image filter
+    // keeps in interests mode (wanted.js turns each line into a description)
+    mySearches: globalThis.MPLENS_WANTED.DEFAULT
   };
 
   // settings that decide whether a card is hidden; changing any of them (or
@@ -395,13 +391,16 @@
   chrome.storage?.onChanged?.addListener((changes, area) => {
     if (!ready) return;
     if (area === "sync") {
+      const lookedFor = JSON.stringify(MPLENS_WANTED.interests(settings));
       for (const k of Object.keys(changes)) {
         settings[k] = changes[k].newValue ?? DEFAULTS[k];
       }
+      // (a line added that looks like one already there changes nothing)
+      const interestsNew = JSON.stringify(MPLENS_WANTED.interests(settings)) !== lookedFor;
       if (changes.imagePrompts || changes.imageCategories || changes.imageFilter ||
           changes.imageLearn || changes.imageLearnedOff ||
-          changes.imageInterestsOn || changes.imageInterests || changes.imageAvoid || changes.interestJudge) { imgVerdicts.clear(); ruleGen++; }
-      if (changes.imageInterestsOn || changes.imageInterests) fetchLearned();
+          changes.imageInterestsOn || (settings.imageInterestsOn && interestsNew) || changes.imageAvoid || changes.interestJudge) { imgVerdicts.clear(); ruleGen++; }
+      if (changes.imageInterestsOn || (settings.imageInterestsOn && interestsNew)) fetchLearned();
       if (changes.imageInterestsOn || changes.imageFilter) ruleKeyHere = imageRuleKey();
       if (changes.imageFilter) { setImgProblem(null); imgDownUntil = 0; fetchLearned(); }
       if (changes.debug) syncDebug();
@@ -1213,7 +1212,7 @@
     /^\/marketplace\/(?:[^/]+\/)?search\/?$/.test(location.pathname);
   const interestsApply = () => !!settings.imageInterestsOn && !onSearchPage();
   function activeInterests() {
-    return interestsApply() ? (settings.imageInterests || []) : [];
+    return interestsApply() ? MPLENS_WANTED.interests(settings) : [];
   }
 
   // On a search there's no search rule of its own: Facebook's results are
@@ -1473,7 +1472,7 @@
     "geocode-miss": "unknown place", "sponsored": "ad", "ad": "ad",
     "image-match": "photo match", "image-similar": "like one you dismissed",
     "repeat": "repeat of a listing above", "sold": "sold",
-    "not-interest": "not one of your interests",
+    "not-interest": "not what you're looking for",
     "not-interest-title": "its title isn't one of your interests"
   };
   function reasonLabel(reason) {
@@ -2306,7 +2305,7 @@
       // all filtering on/off from the page (the switch at the top of the
       // settings): quick to compare with Facebook as it is
       // My picks | Today's picks on the home page (picks.js: setPillPicks)
-      '<span class="mplens-picks-pill" role="tablist" hidden><span role="tab" data-picks="mine" title="Listings from your own searches (My searches in the settings), with your filters">My picks</span>' +
+      '<span class="mplens-picks-pill" role="tablist" hidden><span role="tab" data-picks="mine" title="Facebook searches for what you\'re looking for (the list in the settings), with your filters">My picks</span>' +
       '<span role="tab" data-picks="fb" title="Facebook\'s own feed">Today\'s</span></span>' +
       '<span class="mplens-onoff" role="switch" title="Turn Marketplace Lens off (Facebook as it is) or on"><span></span></span>';
     countEl = launcherEl.querySelector(".mplens-count");
@@ -2566,7 +2565,7 @@
                  state: (a.dataset.mplens || "?") + (a.dataset.mplensWhy ? " " + a.dataset.mplensWhy : "") });
     }
     return { judge: settings.interestJudge, threshold: settings.imageThreshold, titleVeto: { gpu: TITLE_VETO, int8: TITLE_VETO_INT8 },
-             interests: interestsApply() ? (settings.imageInterests || []).length : 0,
+             interests: activeInterests(), ownDescriptions: !!settings.interestsOwn,
              notThese: interestsApply() ? (settings.imageAvoid || []).length : 0, listings: out };
   }
 
