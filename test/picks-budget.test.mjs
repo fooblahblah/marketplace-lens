@@ -14,7 +14,7 @@ const b = await launch({ extension: ext, args: server.chromeArgsNoNet });
 let ok = true;
 const check = (cond, msg) => { console.log(`${cond ? "PASS" : "FAIL"}: ${msg}`); if (!cond) ok = false; };
 const HOME = "https://www.facebook.com/marketplace?page=fresh-home";
-const HOUR_CAP = 90, MIN = 60000;
+const HOUR_CAP = 150, MIN = 60000;
 const ageOf = (id) => { for (const list of Object.values(FIXTURES)) for (const f of list) if (f.id === id) return f.ageS; return 0; };
 try {
   const pop = await b.open(`chrome-extension://${b.extId}/popup.html`);

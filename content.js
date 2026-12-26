@@ -494,11 +494,12 @@
   // owner's was refused ("Rate limit exceeded", a 200 with no listings, on
   // Facebook's own search page too) for about a day, after several hundred in
   // about two hours. So: at most HOUR_CAP an hour, all tabs together (six
-  // search words, every page picks-plan.js allows them: 90), and none once
+  // search words, every page picks-plan.js allows them: 90; it was 90 until
+  // Dec 26 2026, and reading My picks to the end reached it), and none once
   // Facebook has said so, until a search page of Facebook's own shows
   // listings again, a try with Check again (probe) is answered, or LIMIT_MS
   // have passed.
-  const HOUR_MS = 3600000, HOUR_CAP = 90, LIMIT_MS = 24 * HOUR_MS;
+  const HOUR_MS = 3600000, HOUR_CAP = 150, LIMIT_MS = 24 * HOUR_MS;
   const RATE_LIMIT = /rate limit/i;
   let freshSent = [];                // when each search was sent, the last hour's (storage.local "freshSent")
   let freshLimited = 0;              // when Facebook last refused one for the limit; 0: it isn't ("freshLimited")
