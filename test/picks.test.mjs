@@ -24,7 +24,7 @@ const pooled = (...terms) => {
 try {
   const pop = await b.open(`chrome-extension://${b.extId}/popup.html`);
   await sleep(500);
-  await b.ev(`chrome.storage.sync.set({ mySearches: ["dirt bike", "mountain bike"] })`, pop.sessionId);
+  await b.ev(`chrome.storage.sync.set({ mySearches: ["dirt bike", "mountain bike"], hideNoPhoto: false })`, pop.sessionId);
   // each visit asks anew: the last one's answers aren't used again, and the
   // hour's searches don't run out (test/picks-budget.test.mjs has those)
   const openPage = b.open;
@@ -188,6 +188,13 @@ try {
   check(!got.includes("7007"), "one that only ships isn't drawn (Hide \"Ships to you\" is on)");
   check(got.includes("7008") && !got.includes("7009"), "of two with the same title, price and place, the first is drawn");
   check(got[got.length - 1] === "7010" && odd.noDate === false, `a listing without a date comes last, with no age (${got.join(" ")})`);
+  before = server.searches.length;
+  await store("sync", { hideNoPhoto: true });
+  await sleep(1000);
+  const withPhoto = await ids(page);
+  check(!withPhoto.includes("7002") && !withPhoto.includes("7004") && withPhoto.length === got.length - 2 && server.searches.length === before,
+        `"Hide listings without a photo": those two go, nothing is asked (${withPhoto.join(" ")})`);
+  await store("sync", { hideNoPhoto: false });
   await close(page);
 
   // --- the other filters apply before a card is drawn ---

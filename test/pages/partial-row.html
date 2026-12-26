@@ -14,7 +14,7 @@ for (const count of [5, 3, 5, 5, 5, 5, 5, 5]) {
   const row = document.createElement("div"); row.className = "row";
   for (let i = 0; i < count; i++) {
     const c = document.createElement("div"); c.className = "c";
-    c.innerHTML = '<a href="/marketplace/item/' + (++n) + '/"><div class="img"></div><div>$' + n + '</div><div>Item ' + n + '</div><div class="loc">Denver, CO</div></a>';
+    c.innerHTML = '<a href="/marketplace/item/' + (++n) + '/"><div class="img"><img src="data:,"></div><div>$' + n + '</div><div>Item ' + n + '</div><div class="loc">Denver, CO</div></a>';
     row.append(c);
   }
   for (let i = 0; i < 5; i++) { const sp = document.createElement("div"); sp.className = "c"; row.append(sp); }

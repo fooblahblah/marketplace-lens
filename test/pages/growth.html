@@ -20,7 +20,7 @@ function row(ids) {
   const r = document.createElement("div"); r.className = "row";
   for (const id of ids) {
     const c = document.createElement("div"); c.className = "c";
-    c.innerHTML = '<a href="/marketplace/item/' + id + '/"><div class="img"></div><div>$' + (id % 900 + 10) + '</div><div>Item ' + id + '</div><div>Denver, CO</div></a>';
+    c.innerHTML = '<a href="/marketplace/item/' + id + '/"><div class="img"><img src="data:,"></div><div>$' + (id % 900 + 10) + '</div><div>Item ' + id + '</div><div>Denver, CO</div></a>';
     r.append(c);
   }
   const wrap = document.createElement("div"); wrap.append(r);

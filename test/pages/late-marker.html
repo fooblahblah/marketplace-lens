@@ -23,7 +23,7 @@ function batch() {
   for (let i = 0; i < 5; i++) {
     const c = document.createElement("div"); c.className = "c";
     const loc = (EVERY ? n % EVERY === 0 : i === 0) ? "Denver, CO" : "Ships to you";
-    c.innerHTML = '<a href="/marketplace/item/' + (++n) + '/"><div class="img"></div><div>$' + n + '</div><div>Item ' + n + '</div><div>' + loc + '</div></a>';
+    c.innerHTML = '<a href="/marketplace/item/' + (++n) + '/"><div class="img"><img src="data:,"></div><div>$' + n + '</div><div>Item ' + n + '</div><div>' + loc + '</div></a>';
     r.append(c);
   }
   for (let i = 0; i < 5; i++) { const sp = document.createElement("div"); sp.className = "c"; r.append(sp); }

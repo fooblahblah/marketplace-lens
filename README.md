@@ -95,6 +95,8 @@ It needs WebGPU: current Chrome on most laptops and desktops with a graphics chi
 
 The browser runs SigLIP 2 *base*, translated into the terms of the much larger SigLIP 2 *so400m* by an "adapter" fitted on public photos (COCO, Stanford Cars; nothing from anyone's browsing). Earlier versions sent photos to a GPU server running so400m itself; on 1,384 Marketplace photos the browser agreed with it 93.5% of the time in "show only my interests" mode and 99.1–99.6% on the built-in categories (89–98% with descriptions you type). That server ([`server/`](server/README.md)) is now only the tool that measures the model and rebuilds `model/` (`server/probe_*.py`, `scripts/export-browser-model.sh`, which need a machine with an NVIDIA GPU); the extension doesn't use it. The model runtime (`vendor/`, ~28 MB) isn't in git: run `scripts/fetch-vendor.sh` after cloning.
 
+**Hide listings without a photo** (under Hidden listings, on by default) works with or without the image filter.
+
 ## No flash of unwanted listings
 
 The content script runs at `document_start` and immediately puts a gate class on the page. While it is up, `content.css` keeps every listing card transparent until the script has checked that card, so cards your filters reject are never painted. A `MutationObserver` checks only the cards Facebook inserts or changes, instead of rescanning the whole page.

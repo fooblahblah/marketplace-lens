@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<!-- test/no-photo.test.mjs: 4001 and 4005 have a photo, 4002 never gets one,
+     4003 gets it after 1.5 s, 4004 after 6 s. -->
+<html><head><meta charset="utf-8"><style>.row { display: flex; flex-wrap: wrap } .c { width: 220px } .c > a > div { display: block } .img { height: 150px }</style></head>
+<body><div class="row" id="r"></div><script>
+for (const id of [4001, 4002, 4003, 4004, 4005]) {
+  const c = document.createElement("div"); c.className = "c";
+  c.innerHTML = '<a href="/marketplace/item/' + id + '/"><div class="img">' + (id === 4001 || id === 4005 ? '<img src="data:,">' : "") + '</div><div>$' + id + '</div><div>Item ' + id + '</div><div>Denver, CO</div></a>';
+  document.getElementById("r").append(c);
+}
+const late = (id, ms) => setTimeout(() => { const i = document.createElement("img"); i.src = "data:,"; document.querySelector('a[href*="' + id + '"] .img').append(i); }, ms);
+late(4003, 1500); late(4004, 6000);
+</script></body></html>

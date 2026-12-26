@@ -20,6 +20,7 @@ const DEFAULTS = {
   showDismiss: true,
   showDates: true,
   hideSponsored: true,
+  hideNoPhoto: true,
   hideRepeats: true,
   hideStyle: "compact",
   debug: false,
@@ -50,7 +51,7 @@ const LIST_FIELDS = [
 const BOOL_FIELDS = [
   "enabled", "hideUnknownLocation", "hideShipped", "showBadge", "debug",
   "radiusEnabled", "localPickupOnly", "steerFb", "tidyGrid",
-  "showDismiss", "showDates", "hideSponsored", "hideRepeats", "imageFilter", "imageLearn", "imageInterestsOn", "interestsOwn"
+  "showDismiss", "showDates", "hideSponsored", "hideNoPhoto", "hideRepeats", "imageFilter", "imageLearn", "imageInterestsOn", "interestsOwn"
 ];
 const NUM_FIELDS = ["priceMin", "priceMax", "radiusMiles", "imageThreshold", "imageSimilarity"];
 const SELECT_FIELDS = ["recency"];          // numeric values

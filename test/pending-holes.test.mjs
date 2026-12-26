@@ -39,7 +39,7 @@ try {
     // not rendered yet: no box (Facebook fills cards in after adding them)
     const card = (id, html) => '<div class="c"><a href="/marketplace/item/' + id + '/"' + (html ? "" : ' style="display:none"') + '>' + html + '</a>' +
       (html ? "" : '<div class="sizer" style="height:206px"></div>') + '</div>';
-    const match = (id) => '<div class="img"></div><div>$' + id + '</div><div>Item ' + id + '</div><div class="loc">Denver, CO</div>';
+    const match = (id) => '<div class="img"><img src="data:,"></div><div>$' + id + '</div><div>Item ' + id + '</div><div class="loc">Denver, CO</div>';
     const rows = [[9901, 9902, 9903, 9904, 9905], [9906, 9907, 9908, 9909, 9910]];
     for (const ids of rows) {
       const row = document.createElement("div"); row.className = "row";
@@ -69,7 +69,7 @@ try {
   // 3. the unchecked cards turn out not to match
   await b.ev(`for (const id of [9901, 9902, 9903, 9904, 9905, 9907, 9908, 9909, 9910]) {
     const a = document.querySelector('a[href*="/' + id + '/"]');
-    a.innerHTML = '<div class="img"></div><div>$' + id + '</div><div>Item ' + id + '</div><div class="loc">Ships to you</div>';
+    a.innerHTML = '<div class="img"><img src="data:,"></div><div>$' + id + '</div><div>Item ' + id + '</div><div class="loc">Ships to you</div>';
     a.style.display = ""; a.parentElement.querySelector(".sizer").remove(); }`, page.sessionId);
   await sleep(800);
   p = await b.ev(POS, page.sessionId);

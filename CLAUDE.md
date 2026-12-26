@@ -345,6 +345,13 @@ the features; this file is the working context.
   removed Dec 18 2026, `test/sort.test.mjs`). The old `sortNewest` setting is
   deleted on update.
 
+- Listings without a photo are hidden (`hideNoPhoto`, on by default; reason
+  "no-photo"): with nothing to judge, they passed the interests (a tyre in
+  My picks, Dec 26 2026). My picks goes by Facebook's data; a card on
+  Facebook's page waits 3 s for a late picture, and comes back if one
+  arrives (`test/no-photo.test.mjs`). Mock cards need an `<img>`, or
+  the option off (`fresh-home.html`, whose cards mustn't reach the filter).
+
 ## Tests
 Headless Chrome over CDP (`test/cdp.mjs`, no dependencies), with an HTTPS mock
 of www.facebook.com and of Facebook's photo host (`test/mock-server.mjs`,

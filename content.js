@@ -41,6 +41,7 @@
     showDismiss: true,     // × button on each card
     showDates: true,       // how long ago each listing was posted, on its photo
     hideSponsored: true,   // hide cards labelled "Sponsored"
+    hideNoPhoto: true,     // hide listings without a photo
     hideRepeats: true,     // hide a listing's second copy in the feed
     hideStyle: "compact",  // "compact": close the gaps; "cover": tile over it; "remove"
     debug: false,          // timing log, debug report, page probe (page-hooks.js)
@@ -965,8 +966,28 @@
     if (r.hide) return r;
     // still looking up the city: check the photo meanwhile, so the card isn't
     // waiting for one and then the other
+    const np = noPhoto(anchor, id);
+    if (np) return np;
     if (r.pending) { imageCheck(anchor, id, d); return r; }
     return imageCheck(anchor, id, d);
+  }
+
+  // A listing without a photo: the photo rules have nothing to judge, so it
+  // got past "show only what I'm looking for" (Dec 26 2026, My picks). On
+  // Facebook's own page the picture may only be late: the card waits a
+  // moment for one before it's hidden. Not remembered.
+  const PICTURE = 'img, image, video, [style*="background-image"]';
+  const NO_PHOTO_WAIT_MS = 3000;
+  const noPhotoSince = new Map();              // listing ID -> first seen without a picture
+  function noPhoto(anchor, id) {
+    if (!settings.hideNoPhoto || !id) return null;
+    if (anchor.querySelector(PICTURE)) { noPhotoSince.delete(id); return null; }
+    const now = Date.now();
+    if (!noPhotoSince.has(id)) {
+      noPhotoSince.set(id, now);
+      setTimeout(() => reprocessIds([id]), NO_PHOTO_WAIT_MS + 50);
+    }
+    return now - noPhotoSince.get(id) < NO_PHOTO_WAIT_MS ? PENDING : { hide: true, reason: "no-photo" };
   }
 
   /* ---------- image filter ----------
@@ -1467,7 +1488,7 @@
   const revealed = new Set();                   // listing IDs shown via "show"
   const REASONS = {
     "dismissed": "dismissed", "remembered": "filtered", "no-location": "no city / group post",
-    "shipped": "ships to you",
+    "shipped": "ships to you", "no-photo": "no photo",
     "location-block": "location", "location-allow": "location", "keyword-exclude": "keyword",
     "keyword-include": "keyword", "price": "price", "age": "listed too long ago", "radius": "distance",
     "geocode-miss": "unknown place", "sponsored": "ad", "ad": "ad",
@@ -2862,6 +2883,7 @@
     // that card has more text for the keywords to match)
     const r = evaluateRules(d, id);
     if (r.hide) return { state: "hide", reason: r.reason };
+    if (settings.hideNoPhoto && !fbPhoto(l.photo)) return { state: "hide", reason: "no-photo" };
     // the photo is checked while a place is still being looked up
     const img = settings.imageFilter ? imageCheckUrl(id, () => (fbPhoto(l.photo) ? l.photo : undefined), l.title || "") : SHOW;
     if (img.hide) return { state: "hide", reason: img.reason };

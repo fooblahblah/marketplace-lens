@@ -65,7 +65,7 @@
   let pathEls = [];                  // the column and the ancestors whose later, empty siblings are hidden
   // settings the listings are judged by, besides core.rulesKey(): a change
   // means judging again what is there (no request)
-  const JUDGE_KEYS = ["hideRepeats", "localPickupOnly", "imageFilter", "imageCategories", "imagePrompts", "imageLearn",
+  const JUDGE_KEYS = ["hideRepeats", "hideNoPhoto", "localPickupOnly", "imageFilter", "imageCategories", "imagePrompts", "imageLearn",
                       "imageLearnedOff", "imageInterestsOn", "imageAvoid", "interestJudge",
                       "imageThreshold", "imageSimilarity"];
   const judgeSig = () => { const s = core.settings(); return core.rulesKey() + JSON.stringify([JUDGE_KEYS.map((k) => s[k]), s.imageInterestsOn ? MPLENS_WANTED.interests(s) : null]); };
