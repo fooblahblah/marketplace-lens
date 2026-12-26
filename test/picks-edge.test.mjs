@@ -231,6 +231,15 @@ try {
   check(first.length === 39 && server.searches.length === before + 2, `a search with more pages: its first 24 with the other's 15 (${first.length} cards)`);
   await sleep(2500);
   check(server.searches.length === before + 2, "nothing more is asked while the end is far below");
+  // the end of the list always says where things stand
+  check(/Scroll for more/.test(await endText()), `more to come: the end says so (${await endText()})`);
+  await store("sync", { mySearches: ["deep bike", "dirt bike", "emoto"] });
+  await sleep(600);
+  check(/searches changed.*Check again/.test(await endText()), `the list changed: the end says what to do (${await endText()})`);
+  await store("sync", { mySearches: ["deep bike", "dirt bike"] });
+  await sleep(600);
+  await b.ev(`(() => { const e = document.querySelector("#mplens-picks .mplens-picks-end"); window.__end = [];
+    new MutationObserver(() => window.__end.push(e.dataset.state + ": " + e.textContent)).observe(e, { attributes: true, childList: true, subtree: true, characterData: true }); })()`, page.sessionId);
   await b.ev(`scrollTo(0, document.documentElement.scrollHeight); 1`, page.sessionId);
   await sleep(3000);
   got = await ids(page);
@@ -241,6 +250,9 @@ try {
   await b.ev(`scrollTo(0, document.documentElement.scrollHeight); 1`, page.sessionId);
   await sleep(2000);
   check(server.searches.length === before + 3 && /everything/i.test(await endText()), `at the end of every search: nothing more asked, and the page says so (${server.searches.length - before}; ${await endText()})`);
+  const said = await b.ev(`({ all: window.__end, now: document.querySelector("#mplens-picks .mplens-picks-end").dataset.state })`, page.sessionId);
+  check(said.all.some((t) => /^loading: Loading more/.test(t)) && said.now === "done" && /55 shown/.test(await endText()),
+        `it said "loading" meanwhile, and now it's done, with the count (${said.now}; ${said.all.join(" | ").slice(0, 200)})`);
   await close(page);
 
   // --- an empty page that says there is a next one: the search goes on ---

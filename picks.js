@@ -102,6 +102,7 @@
   // the end of the grid: coming near it asks for more (moreNear); the
   // button only after several loads in a row drew nothing
   const endEl = mk("div", "mplens-picks-end");
+  endEl.setAttribute("role", "status");
   const endText = mk("span");
   const moreEl = mk("button", "mplens-picks-more", "Show more");
   moreEl.type = "button";
@@ -478,13 +479,21 @@
     const more = r.done && !r.problem && r.cleared && anyMore(r);
     const budget = core.budget(), hourText = `My picks makes at most ${budget.cap} searches an hour, to stay clear of Facebook's limit`;
     endEl.hidden = !(r.done && !r.problem && r.cleared && r.cards > 0);
-    moreEl.hidden = !(more && !budget.limited && (r.dry >= DRY_LOADS || !budget.left));
+    moreEl.hidden = !(more && !r.stale && !budget.limited && (r.dry >= DRY_LOADS || !budget.left));
     moreEl.disabled = waiting;
-    endText.textContent = more ? (budget.limited ? "Facebook is limiting searches on your account, so My picks has stopped asking for more. This can last a day."
+    // the end always says which it is: loading, stopped and why, or finished
+    // (blank while loading and after the list changed: "unclear whether
+    // there's more", owner, Dec 26 2026)
+    const state = waiting ? "loading" : more ? "more" : "done";
+    if (endEl.dataset.state !== state) endEl.dataset.state = state;
+    const total = `${r.cards} shown` + (r.leftOut.length ? `, ${r.leftOut.length} hidden by your filters` : "");
+    const say = waiting ? (r.moreBusy ? "Loading more from Facebook…" : "Checking new listings…")
+      : more ? (r.stale ? "Your searches changed: click Check again (top of the page) to go on." : budget.limited ? "Facebook is limiting searches on your account, so My picks has stopped asking for more. This can last a day."
         : !budget.left ? `${hourText}. More after ${clock(budget.again)}.`
-        : r.dry >= DRY_LOADS ? "Nothing new passed your filters lately." : "")
-      : waiting ? "" : r.answers.some((a) => a.plan.capped()) ? "That's as far as My picks looks for these searches."
-      : "That's everything Facebook has for your searches.";
+        : r.dry >= DRY_LOADS ? "Nothing new passed your filters lately. Facebook has more." : "Scroll for more")
+      : (r.answers.some((a) => a.plan.capped()) ? "That's as far as My picks looks for these searches."
+        : "That's everything Facebook has for your searches.") + ` ${total}.`;
+    if (endText.textContent !== say) endText.textContent = say;
     const failed = st.filter((s) => s.state === "error").map((s) => `"${s.term}"`);
     let status;
     const unchecked = gridEl.querySelectorAll(".mplens-pick[data-unchecked]").length;

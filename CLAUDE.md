@@ -207,6 +207,9 @@ the features; this file is the working context.
     parent it sat below My picks' grid, came into range at the end of the
     page and Facebook loaded for ever (mock: 3 → 40 requests).
     `pauseFeed` stops `moveLoadMarker` drawing it closer.
+    The end of the grid always says where things stand (`.mplens-picks-end`,
+    `data-state` loading / more / done): blank, it looked the same loading,
+    finished, or stopped by a changed list (Dec 26 2026).
     `#mplens-picks` goes first in the feed's column (`place`, `columnOf`:
     from a row up to the highest ancestor that isn't past `role="main"`,
     doesn't take in navigation or a search box, and isn't much wider than

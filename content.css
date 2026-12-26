@@ -438,7 +438,15 @@ html:not(.mplens-picks-on) .mplens-picks-status, html:not(.mplens-picks-on) .mpl
 }
 .mplens-picks-again[hidden], .mplens-picks-more[hidden] { display: none; }
 .mplens-picks-end { min-height: 1px; margin-top: 16px; text-align: center; color: var(--secondary-text, #65676b); font-size: 14px; }
+.mplens-picks-end { padding: 8px 0 24px; }
 .mplens-picks-end[hidden] { display: none; }
+.mplens-picks-end[data-state="loading"]::before {
+  content: ""; display: inline-block; width: 14px; height: 14px; margin-right: 8px; vertical-align: -2px; box-sizing: border-box;
+  border: 2px solid currentColor; border-top-color: transparent; border-radius: 50%; animation: mplens-picks-spin 0.9s linear infinite;
+}
+.mplens-picks-end[data-state="done"]::before { content: "✓"; margin-right: 6px; font-weight: 700; }
+@keyframes mplens-picks-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .mplens-picks-end[data-state="loading"]::before { animation: none; } }
 .mplens-picks-more { display: block; width: fit-content; margin: 8px auto 0; }
 .mplens-picks-more:disabled { opacity: 0.5; cursor: default; }
 .mplens-picks-more:focus-visible { outline: 2px solid var(--accent, #1877f2); }
