@@ -114,6 +114,9 @@ try {
   got = await ids(page);
   check(got.length > 0 && got.every((id) => Number(id) % 2 === 1) && (await waits(page)) === 0,
         `back home: only listings matching the interests are drawn, none still waiting (${got.length} cards, ${got.filter((id) => Number(id) % 2 === 0).length} not matching, ${await waits(page)} placeholders)`);
+  // clothing by title, whatever its photo scores (here: every odd id passes)
+  const judged = await b.evExt(`["Men's MTB Shorts", "Mountain bike"].map((title, i) => MPLENS_CORE.judge({ id: String(99901 + i * 2), title, price: 45, priceText: "$45", place: "Denver, CO", photo: "https://scontent.xx.fbcdn.net/photos/1.jpg", t: Date.now() / 1000, delivery: ["IN_PERSON"] })).map((j) => j.state + ":" + (j.reason || ""))`, page);
+  check(judged[0] === "hide:not-interest" && judged[1].startsWith("pending"), `clothing with only bikes on the list: hidden by its title, a bike goes on to the photo check (${judged.join(" ")})`);
   await close(page);
   await store("sync", { imageInterestsOn: false, imageFilter: false, imageLearn: true });
   await store("local", { picksOn: true });

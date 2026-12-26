@@ -72,6 +72,18 @@
     }
     return out;
   }
+  // A title that is plainly clothing or a helmet, with nothing of the kind on
+  // the list ("Monkeylion Men's Black MTB Shorts" on a "mountain bike" list,
+  // Dec 26 2026: Facebook matches the words). Not when something else is
+  // named with it ("dirt bike with helmet"): then the photo decides.
+  const WORN = /\b(shorts|jerseys?|pants|trousers|gloves|(t-?)?shirts?|hoodies?|sweatshirts?|jackets?|vests?|socks|shoes|boots|helmets?|goggles|sunglasses|apparel|clothing)\b/i;
+  const TOGETHER = /\b(with|and|plus|incl|includes?|including|comes)\b|w\/|[&+]/i;
+  function wrongTitle(title, settings) {
+    if (!WORN.test(title || "") || TOGETHER.test(title)) return false;
+    if (settings.interestsOwn && (settings.imageInterests || []).some((l) => String(l).trim())) return false;
+    const list = lines(settings);
+    return list.length > 0 && !list.some((l) => WORN.test(l) || GEAR_WORD.test(clean(l)));
+  }
   // what My picks types into Facebook's search
   const searches = (settings) => lines(settings).map((l) => (/^(a )?photos? of /i.test(l) ? bare(l) : l));
 
@@ -91,6 +103,6 @@
     DEFAULT: ["dirt bike", "mountain bike", "dirt bike parts", "mountain bike parts", "motocross gear"],
     // descriptions scripts/export-browser-model.sh must precompute
     BUILT_IN: [...OLD_LINES, MTB, HELMET],
-    photoFor, interests, searches, migrate
+    photoFor, interests, wrongTitle, searches, migrate
   };
 })();

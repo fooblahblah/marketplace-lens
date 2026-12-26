@@ -31,6 +31,11 @@ check(W.searches({ mySearches: ["a photo of a dirt bike"] })[0] === "dirt bike",
 check(W.interests(s({ interestsOwn: true, imageInterests: ["a photo of a boat"] })).join() === "a photo of a boat", "own descriptions replace the list's");
 check(W.interests(s({ interestsOwn: true })).length === 3, "none written: the list's");
 check(W.BUILT_IN.every((t) => texts.includes(t)) && W.DEFAULT.every((l) => texts.includes(W.photoFor(l).photo)), "the default list and the translations need no text model");
+const bikes = s(), wrong = (t, o = bikes) => W.wrongTitle(t, o);
+check(["Monkeylion Women's Black MTB Shorts", "Monkeylion Men's Green Bio MTB Shorts", "Fox jersey", "Giro crue ski snowboarding helmet"].every((t) => wrong(t)), "clothing and helmets, with only bikes on the list: hidden by title");
+check(!["GT avalanche mountain bike", "Dirt bike with helmet and boots", "KTM 300 + gear, helmet", "Trek Marlin w/ shoes", "Santa Cruz shortstack", ""].some((t) => wrong(t)), "bikes stay, sold with gear too");
+check(!["motocross gear", "helmet", "mtb shorts"].some((l) => wrong("MTB Shorts", s({ mySearches: ["mountain bike", l] }))), "not with gear on the list");
+check(!wrong("MTB Shorts", s({ interestsOwn: true, imageInterests: ["a photo of shorts"] })) && !wrong("MTB Shorts", s({ mySearches: [] })), "nor with own descriptions, or an empty list");
 // from the two lists of 1.3.2
 const old = ["a photo of a dirt bike", "a photo of a mountain bike or e-bike", "a photo of bicycle or motorcycle parts", "a photo of riding gear or a helmet"];
 let m = W.migrate({ imageInterests: old });

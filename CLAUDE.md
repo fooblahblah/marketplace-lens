@@ -61,6 +61,11 @@ the features; this file is the working context.
   own descriptions under Advanced, used when `interestsOwn` is on. On update
   (`migrate`, once: `oneList`) the shipped interest lines are dropped and
   hand-written ones stay in use. "Interests" below means what the list gives.
+  A title that is plainly clothing or a helmet is hidden when nothing of the
+  kind is on the list (`wrongTitle`; Dec 26 2026: MTB shorts in My picks;
+  why their photos passed isn't known: drawn shorts scored 0.02-0.15).
+  Counting gear and helmet descriptions against photos took helmets from 3
+  to 1 of 10 but lost a mountain bike (9 to 8), parts too lost more: not done.
   The settings save the list 2.5 s after typing stops, not 0.35: half a word
   read as a description could start the text model's download. Tests:
   `wanted` (plain node), `one-list` (the update), `engine`.

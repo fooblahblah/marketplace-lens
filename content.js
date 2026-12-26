@@ -1033,6 +1033,7 @@
   // at all. (Asked only when needed: for a card it is a DOM lookup.)
   function imageCheckUrl(id, photo, title) {
     if (!settings.imageFilter || !id) return SHOW;
+    if (interestsApply() && MPLENS_WANTED.wrongTitle(title, settings)) return { hide: true, reason: "not-interest" };
     if (Date.now() < imgDownUntil) {
       // the filter isn't working: show the card now, check it again once it is
       if (!imgVerdicts.has(id)) imgVerdicts.set(id, { state: "error", url: photo(), title });
